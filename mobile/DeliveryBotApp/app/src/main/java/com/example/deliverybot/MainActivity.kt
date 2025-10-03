@@ -1,4 +1,5 @@
 package com.example.deliverybot
+import com.example.deliverybot.CameraActivity
 
 import android.content.Context
 import android.content.Intent
@@ -42,7 +43,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, MapActivity::class.java))
         }
         findViewById<Button>(R.id.btnCamera).setOnClickListener {
-            Toast.makeText(this, "Open Camera coming soon", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this, CameraActivity::class.java))
         }
     }
 }

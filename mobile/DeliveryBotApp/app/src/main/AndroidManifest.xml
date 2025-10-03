@@ -26,7 +26,6 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".OrdersActivity" android:exported="false"/>
-    <activity android:name=".ChatActivity" android:exported="false"/>
+        <activity android:name="com.example.deliverybot.CameraActivity" android:exported="true" android:hardwareAccelerated="true" />
 </application>
 </manifest>
