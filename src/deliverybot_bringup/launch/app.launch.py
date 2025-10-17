@@ -30,7 +30,7 @@ def generate_launch_description():
         output='screen'
     )
 
-    # اختياري: SLAM Toolbox
+    #  SLAM Toolbox
     slam = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(
@@ -41,7 +41,7 @@ def generate_launch_description():
         condition=IfCondition(start_slam)
     )
 
-    # اختياري: bridge HTTP للـ map.png (لو عندك نود اسمها map_http_bridge)
+    # Map HTTP Bridge
     map_http = Node(
         package='map_http_bridge',
         executable='map_http_bridge',
