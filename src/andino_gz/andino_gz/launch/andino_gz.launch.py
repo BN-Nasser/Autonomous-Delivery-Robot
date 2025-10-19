@@ -1,376 +1,273 @@
 #!/usr/bin/env python3
-
 import os
+import math
+
 from ament_index_python.packages import get_package_share_directory
+
 from launch import LaunchDescription
 from launch.actions import (
-    DeclareLaunchArgument,
-    GroupAction,
-    IncludeLaunchDescription,
-    LogInfo,
-    TimerAction,
-    ExecuteProcess,
+    DeclareLaunchArgument, GroupAction, IncludeLaunchDescription,
+    TimerAction, ExecuteProcess
 )
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
-    LaunchConfiguration,
-    PathJoinSubstitution,
-    PythonExpression,
-    TextSubstitution,
+    LaunchConfiguration, PathJoinSubstitution, PythonExpression, TextSubstitution
 )
 from launch_ros.actions import Node, PushRosNamespace, SetRemap
-
 from nav2_common.launch import ParseMultiRobotPose
 from andino_gz.launch_tools.substitutions import TextJoin
 
 
 def generate_launch_description():
-    pkg_andino_gz = get_package_share_directory('andino_gz')
+    pkg_andino_gz    = get_package_share_directory('andino_gz')
     pkg_nav2_bringup = get_package_share_directory('nav2_bringup')
+    pkg_ros_gz_sim   = get_package_share_directory('ros_gz_sim')
 
-    # ---------------- Launch Args ----------------
-    ros_bridge_arg = DeclareLaunchArgument(
-        'ros_bridge', default_value='True', description='Run ROS bridge node.'
-    )
-    rviz_arg = DeclareLaunchArgument('rviz', default_value='True', description='Start RViz.')
-    world_name_arg = DeclareLaunchArgument(
-        'world_name', default_value='populated_office.sdf',
-        description='Name of the world to load. Match with map if using Nav2.'
-    )
-    robots_arg = DeclareLaunchArgument(
-        'robots', default_value="andino={x: 0., y: 0., z: 0.1, yaw: 0.};",
-        description='Robots to spawn, multiple robots can be stated separated by a ; '
-    )
-    gui_config_arg = DeclareLaunchArgument(
-        'gui_config', default_value='default.config',
-        description='Name of the gui configuration file to load.'
-    )
-    nav2_arg = DeclareLaunchArgument('nav2', default_value='True', description='Enable Nav2 Bringup.')
-    map_name_arg = DeclareLaunchArgument(
-        'map', default_value="office",
-        description='Name of the map to load. It should match the world_name.'
-    )
-    params_file_arg = DeclareLaunchArgument(
+    # ----------------- launch args -----------------
+    ros_bridge_arg    = DeclareLaunchArgument('ros_bridge',  default_value='True')
+    rviz_arg          = DeclareLaunchArgument('rviz',        default_value='True')
+    world_name_arg    = DeclareLaunchArgument('world_name',  default_value='populated_office.sdf')
+    robots_arg        = DeclareLaunchArgument('robots',      default_value="andino={x: 0., y: 0., z: 0.1, yaw: 0.};")
+    gui_config_arg    = DeclareLaunchArgument('gui_config',  default_value='default.config')
+    nav2_arg          = DeclareLaunchArgument('nav2',        default_value='True')
+    map_name_arg      = DeclareLaunchArgument('map',         default_value='office')
+    params_file_arg   = DeclareLaunchArgument(
         'params_file',
-        default_value=PathJoinSubstitution([pkg_andino_gz, 'config', 'nav2_params.yaml']),
-        description='Nav2 configuration file for all launched nodes.'
+        default_value=PathJoinSubstitution([pkg_andino_gz, 'config', 'nav2_params.yaml'])
     )
+    # optional: publish /initialpose automatically based on the spawn pose of the first robot
+    auto_initpose_arg = DeclareLaunchArgument('publish_initialpose', default_value='True')
 
-    # Initial pose arguments (map frame)
-    initpose_x_arg = DeclareLaunchArgument(
-        'initpose_x', default_value='0.0', description='Initial pose X in map frame.'
-    )
-    initpose_y_arg = DeclareLaunchArgument(
-        'initpose_y', default_value='0.0', description='Initial pose Y in map frame.'
-    )
-    initpose_yaw_deg_arg = DeclareLaunchArgument(
-        'initpose_yaw_deg', default_value='0.0', description='Initial yaw (degrees) in map frame.'
-    )
+    ros_bridge   = LaunchConfiguration('ros_bridge')
+    rviz         = LaunchConfiguration('rviz')
+    world_name   = LaunchConfiguration('world_name')
+    gui_config   = LaunchConfiguration('gui_config')
+    nav2_flag    = LaunchConfiguration('nav2')
+    map_name     = LaunchConfiguration('map')
+    params_file  = LaunchConfiguration('params_file')
+    publish_init = LaunchConfiguration('publish_initialpose')
 
-    # ---------------- Launch Configs ----------------
-    rviz = LaunchConfiguration('rviz')
-    ros_bridge = LaunchConfiguration('ros_bridge')
-    world_name = LaunchConfiguration('world_name')
-    map_name = LaunchConfiguration('map')
-    gui_config = LaunchConfiguration('gui_config')
-    nav2_flag = LaunchConfiguration('nav2')
-    params_file = LaunchConfiguration('params_file')
-
-    initpose_x = LaunchConfiguration('initpose_x')
-    initpose_y = LaunchConfiguration('initpose_y')
-    initpose_yaw_deg = LaunchConfiguration('initpose_yaw_deg')
-
-    # ---------------- Paths ----------------
-    world_path = PathJoinSubstitution([pkg_andino_gz, 'worlds', world_name])
+    world_path      = PathJoinSubstitution([pkg_andino_gz, 'worlds', world_name])
     gui_config_path = PathJoinSubstitution([pkg_andino_gz, 'config_gui', gui_config])
-    map_path = PathJoinSubstitution([pkg_andino_gz, 'maps', map_name, TextJoin(substitutions=[map_name, '.yaml'])])
+    map_yaml_path   = PathJoinSubstitution([pkg_andino_gz, 'maps', map_name, TextJoin([map_name, '.yaml'])])
 
-    log_world_path = LogInfo(msg=TextJoin(substitutions=["World path: ", world_path]))
-    log_map_path = LogInfo(msg=TextJoin(substitutions=["Map path: ", map_path]))
-
-    # ---------------- Gazebo ----------------
+    # ----------------- Gazebo (gz sim) -----------------
     gz_args = TextJoin(
         substitutions=[
             world_path,
-            TextJoin(substitutions=["--gui-config", gui_config_path], separator=' '),
+            TextJoin(substitutions=['--gui-config', gui_config_path], separator=' ')
         ],
-        separator=' ',
+        separator=' '
     )
 
-    base_group = GroupAction(
-        scoped=True, forwarding=False,
-        launch_configurations={
-            'ros_bridge': ros_bridge,
-            'world_name': world_name,
-            'gui_config': gui_config,
-        },
-        actions=[
-            # Gazebo Sim
+    base_group = GroupAction([
+        # Start Gazebo
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(pkg_ros_gz_sim, 'launch', 'gz_sim.launch.py')
+            ),
+            launch_arguments={'gz_args': gz_args}.items(),
+        ),
+
+        # Optional: bridge /clock (order: GZ type -> ROS type)
+        # If your environment already provides /clock, this can be kept enabled safely.
+        Node(
+            package='ros_gz_bridge',
+            executable='parameter_bridge',
+            # One-direction bridge GZ->ROS
+            # Note: both of the following syntaxes are supported depending on bridge version.
+            # Keep the first; if your distro needs the second, switch as needed.
+            arguments=[
+                '/clock@gz.msgs.Clock@rosgraph_msgs/msg/Clock'
+            ],
+            output='screen',
+            namespace='andino_gz_sim',
+            condition=IfCondition(ros_bridge),
+        ),
+    ])
+
+    # ----------------- robots & Nav2 -----------------
+    robots_list = ParseMultiRobotPose('robots').value() or {"andino": {"x": 0., "y": 0., "z": 0.1, "yaw": 0.}}
+    spawn_robots_group = []
+    more_than_one_robot = PythonExpression([TextSubstitution(text=str(len(robots_list))), ' > 1'])
+    one_robot           = PythonExpression([TextSubstitution(text=str(len(robots_list))), ' == 1'])
+
+    # First robot (used by the auto /initialpose publisher)
+    first_robot_name = list(robots_list.keys())[0]
+    first_pose       = robots_list[first_robot_name]
+    init_spawn_x     = float(first_pose['x'])
+    init_spawn_y     = float(first_pose['y'])
+    init_spawn_yaw   = float(first_pose['yaw'])
+
+    for robot_name, init_pose in robots_list.items():
+        robots_group = GroupAction([
+            # Namespace only if we have more than one robot
+            PushRosNamespace(condition=IfCondition(more_than_one_robot), namespace=robot_name),
+
+            # LIDAR fixed transform (base_link -> rplidar_laser_link)
+            Node(
+                package='tf2_ros',
+                executable='static_transform_publisher',
+                name='rplidar_tf_pub',
+                # x y z roll pitch yaw  (old-style is OK on Humble)
+                arguments=['0.1', '0.0', '0.1', '0', '0', '0', 'base_link', 'rplidar_laser_link'],
+                output='screen'
+            ),
+
+            # Spawn robot into Gazebo
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
-                    os.path.join(get_package_share_directory('ros_gz_sim'), 'launch', 'gz_sim.launch.py')
+                    os.path.join(pkg_andino_gz, 'launch', 'include', 'spawn_robot.launch.py')
                 ),
-                launch_arguments={'gz_args': gz_args}.items(),
+                launch_arguments={
+                    'entity': robot_name,
+                    'initial_pose_x': str(init_pose['x']),
+                    'initial_pose_y': str(init_pose['y']),
+                    'initial_pose_z': str(init_pose['z']),
+                    'initial_pose_yaw': str(init_pose['yaw']),
+                    'robot_description_topic': 'robot_description',
+                    'use_sim_time': 'true',
+                }.items(),
             ),
-            # ROS Bridge for /clock
-            Node(
-                package='ros_gz_bridge',
-                executable='parameter_bridge',
-                arguments=['/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock'],
-                output='screen',
-                namespace='andino_gz_sim',
+
+            # Start RViz after a short delay (optional)
+            TimerAction(
+                period=5.0,
+                actions=[
+                    Node(
+                        condition=IfCondition(PythonExpression([rviz, ' and ', nav2_flag])),
+                        package='rviz2', executable='rviz2',
+                        arguments=['-f', 'map',
+                                   '-d', os.path.join(pkg_andino_gz, 'rviz', 'andino_gz_nav2.rviz')],
+                        parameters=[{'use_sim_time': True}],
+                        remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')],
+                        output='screen',
+                        additional_env={
+                            'LIBGL_ALWAYS_SOFTWARE': '1',
+                            'QT_XCB_GL_INTEGRATION': 'none',
+                            'QT_QPA_PLATFORM': 'xcb'
+                        }
+                    )
+                ]
+            ),
+
+            # Bridges for this robot (includes TF, odometry, sensors, cmd_vel, etc.)
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(pkg_andino_gz, 'launch', 'include', 'gz_ros_bridge.launch.py')
+                ),
+                launch_arguments={'entity': robot_name}.items(),
                 condition=IfCondition(ros_bridge),
             ),
-        ]
-    )
+        ])
 
-    # ---------------- Static TF (connect world->odom tree) ----------------
-    static_tf_gz = Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        name='tf_odom_to_gazebo_world',
-        arguments=['0', '0', '0', '0', '0', '0', 'odom', 'gazebo_world'],
-        output='screen'
-    )
+        # Nav2 bringup (+ scan remaps for single/multi robot)
+        nav_group = GroupAction([
+            # Laser remaps (single robot)
+            SetRemap(src='/global_costmap/scan', dst='/scan',
+                     condition=IfCondition(PythonExpression([one_robot, ' and ', nav2_flag]))),
+            SetRemap(src='/local_costmap/scan', dst='/scan',
+                     condition=IfCondition(PythonExpression([one_robot, ' and ', nav2_flag]))),
 
-    static_tf_world = Node(
-        package='tf2_ros',
-        executable='static_transform_publisher',
-        name='tf_odom_to_world',
-        arguments=['0', '0', '0', '0', '0', '0', 'odom', 'world'],
-        output='screen'
-    )
+            # Laser remaps (multi robot)
+            SetRemap(src=f'/{robot_name}/global_costmap/scan', dst=f'/{robot_name}/scan',
+                     condition=IfCondition(PythonExpression([more_than_one_robot, ' and ', nav2_flag]))),
+            SetRemap(src=f'/{robot_name}/local_costmap/scan',  dst=f'/{robot_name}/scan',
+                     condition=IfCondition(PythonExpression([more_than_one_robot, ' and ', nav2_flag]))),
 
-    # ---------------- Robots + Nav2 ----------------
-    robots_list = ParseMultiRobotPose('robots').value()
-    log_robots_by_user = LogInfo(msg="Robots provided by user.")
-    if (robots_list == {}):
-        log_robots_by_user = LogInfo(msg="No robots provided, using default:")
-        robots_list = {"andino": {"x": 0., "y": 0., "z": 0.1, "yaw": 0.}}
-    log_number_robots = LogInfo(msg="Robots to spawn: " + str(robots_list))
-
-    spawn_robots_group = []
-    more_than_one_robot = PythonExpression([TextSubstitution(text=str(len(robots_list.keys()))), ' > 1'])
-    one_robot = PythonExpression([TextSubstitution(text=str(len(robots_list.keys()))), ' == 1'])
-
-    for robot_name in robots_list:
-        init_pose = robots_list[robot_name]
-
-        robots_group = GroupAction(
-            scoped=True, forwarding=False,
-            launch_configurations={
-                'rviz': rviz,
-                'ros_bridge': ros_bridge,
-                'nav2': nav2_flag,
-            },
-            actions=[
-                LogInfo(msg="Group for robot: " + robot_name),
-
-                PushRosNamespace(
-                    condition=IfCondition(more_than_one_robot),
-                    namespace=robot_name
+            # Nav2 (single robot)
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(pkg_nav2_bringup, 'launch', 'bringup_launch.py')
                 ),
+                launch_arguments={
+                    'map': map_yaml_path,
+                    'autostart': 'True',
+                    'use_sim_time': 'True',
+                    'params_file': params_file,
+                }.items(),
+                condition=IfCondition(PythonExpression([one_robot, ' and ', nav2_flag])),
+            ),
 
-                # Spawn the robot
-                IncludeLaunchDescription(
-                    PythonLaunchDescriptionSource(
-                        os.path.join(pkg_andino_gz, 'launch', 'include', 'spawn_robot.launch.py')
-                    ),
-                    launch_arguments={
-                        'entity': robot_name,
-                        'initial_pose_x': str(init_pose['x']),
-                        'initial_pose_y': str(init_pose['y']),
-                        'initial_pose_z': str(init_pose['z']),
-                        'initial_pose_yaw': str(init_pose['yaw']),
-                        'robot_description_topic': 'robot_description',
-                        'use_sim_time': 'true',
-                    }.items(),
+            # Nav2 (multi robot)
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(pkg_nav2_bringup, 'launch', 'bringup_launch.py')
                 ),
+                launch_arguments={
+                    'namespace': robot_name,
+                    'use_namespace': 'True',
+                    'map': map_yaml_path,
+                    'autostart': 'True',
+                    'use_sim_time': 'True',
+                    'params_file': params_file,
+                }.items(),
+                condition=IfCondition(PythonExpression([more_than_one_robot, ' and ', nav2_flag])),
+            ),
+        ])
 
-                # RViz with Nav2 (delayed + software rendering to avoid GL crash)
-                TimerAction(
-                    period=5.0,
-                    actions=[
-                        Node(
-                            condition=IfCondition(PythonExpression([rviz, ' and ', LaunchConfiguration('nav2')])),
-                            package='rviz2',
-                            executable='rviz2',
-                            arguments=['-d', os.path.join(pkg_andino_gz, 'rviz', 'andino_gz_nav2.rviz')],
-                            parameters=[{'use_sim_time': True}],
-                            remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')],
-                            output='screen',
-                            additional_env={
-                                'LIBGL_ALWAYS_SOFTWARE': '1',
-                                'QT_QPA_PLATFORM': 'xcb'
-                            }
-                        )
-                    ]
-                ),
+        spawn_robots_group += [robots_group, nav_group]
 
-                # RViz without Nav2 (also software rendering)
-                TimerAction(
-                    period=5.0,
-                    actions=[
-                        Node(
-                            condition=IfCondition(PythonExpression([rviz, ' and not ', LaunchConfiguration('nav2')])),
-                            package='rviz2',
-                            executable='rviz2',
-                            arguments=['-d', os.path.join(pkg_andino_gz, 'rviz', 'andino_gz.rviz')],
-                            parameters=[{'use_sim_time': True}],
-                            remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')],
-                            output='screen',
-                            additional_env={
-                                'LIBGL_ALWAYS_SOFTWARE': '1',
-                                'QT_QPA_PLATFORM': 'xcb'
-                            }
-                        )
-                    ]
-                ),
-
-                # Per-robot Gazebo<->ROS bridges
-                IncludeLaunchDescription(
-                    PythonLaunchDescriptionSource(
-                        os.path.join(pkg_andino_gz, 'launch', 'include', 'gz_ros_bridge.launch.py')
-                    ),
-                    launch_arguments={'entity': robot_name}.items(),
-                    condition=IfCondition(ros_bridge),
-                ),
-            ]
-        )
-
-        nav_group = GroupAction(
-            scoped=True, forwarding=False,
-            launch_configurations={
-                'rviz': rviz,
-                'ros_bridge': ros_bridge,
-                'map': map_path,
-                'params_file': params_file,
-                'nav2': nav2_flag,
-            },
-            actions=[
-                # Remap scan topics (single robot case)
-                SetRemap(src='/global_costmap/scan', dst='/scan', condition=IfCondition(PythonExpression([one_robot, ' and ', LaunchConfiguration('nav2')]))),
-                SetRemap(src='/local_costmap/scan', dst='/scan', condition=IfCondition(PythonExpression([one_robot, ' and ', LaunchConfiguration('nav2')]))),
-
-                # Remap for multi-robot (namespaced)
-                SetRemap(src='/' + robot_name + '/global_costmap/scan', dst='/' + robot_name + '/scan', condition=IfCondition(PythonExpression([more_than_one_robot, ' and ', LaunchConfiguration('nav2')]))),
-                SetRemap(src='/' + robot_name + '/local_costmap/scan', dst='/' + robot_name + '/scan', condition=IfCondition(PythonExpression([more_than_one_robot, ' and ', LaunchConfiguration('nav2')]))),
-
-                # Nav2 bringup (single robot)
-                IncludeLaunchDescription(
-                    PythonLaunchDescriptionSource(
-                        os.path.join(pkg_nav2_bringup, 'launch', 'bringup_launch.py')
-                    ),
-                    launch_arguments={
-                        'map': LaunchConfiguration('map'),
-                        'autostart': 'True',
-                        'use_sim_time': 'True',
-                        'params_file': LaunchConfiguration('params_file'),
-                    }.items(),
-                    condition=IfCondition(PythonExpression([one_robot, ' and ', LaunchConfiguration('nav2')])),
-                ),
-
-                # Nav2 bringup (multi-robot)
-                IncludeLaunchDescription(
-                    PythonLaunchDescriptionSource(
-                        os.path.join(pkg_nav2_bringup, 'launch', 'bringup_launch.py')
-                    ),
-                    launch_arguments={
-                        'namespace': robot_name,
-                        'use_namespace': 'True',
-                        'map': LaunchConfiguration('map'),
-                        'autostart': 'True',
-                        'use_sim_time': 'True',
-                        'params_file': LaunchConfiguration('params_file'),
-                    }.items(),
-                    condition=IfCondition(PythonExpression([more_than_one_robot, ' and ', LaunchConfiguration('nav2')])),
-                ),
-            ]
-        )
-
-        spawn_robots_group.append(robots_group)
-        spawn_robots_group.append(nav_group)
-
-    # ---------------- Auto initial pose & clear costmaps ----------------
-    auto_initial_pose = TimerAction(
-        period=10.0,  # wait until Nav2 + TF ready
+    # ----------------- auto /initialpose (optional) -----------------
+    auto_initpose = TimerAction(
+        period=10.0,
         actions=[
             ExecuteProcess(
-                cmd=[
-                    'python3', '-c',
-                    # Publish PoseWithCovarianceStamped on /initialpose with (x,y,yaw_deg)
-                    (
-                        'import rclpy, math, sys; '
-                        'from geometry_msgs.msg import PoseWithCovarianceStamped; '
-                        'from rclpy.node import Node; '
-                        'rclpy.init(); '
-                        'n=Node("auto_initialpose"); '
-                        'p=n.create_publisher(PoseWithCovarianceStamped,"/initialpose",10); '
-                        'x=float(sys.argv[1]); y=float(sys.argv[2]); yaw_deg=float(sys.argv[3]); '
-                        'qz=math.sin(math.radians(yaw_deg)/2.0); '
-                        'qw=math.cos(math.radians(yaw_deg)/2.0); '
-                        'm=PoseWithCovarianceStamped(); '
-                        'm.header.frame_id="map"; '
-                        'm.pose.pose.position.x=x; m.pose.pose.position.y=y; '
-                        'm.pose.pose.orientation.z=qz; m.pose.pose.orientation.w=qw; '
-                        'm.pose.covariance[0]=0.25; m.pose.covariance[7]=0.25; m.pose.covariance[35]=0.05; '
-                        'p.publish(m); '
-                        'n.get_logger().info(f"Auto initial pose published: x={x:.3f}, y={y:.3f}, yaw_deg={yaw_deg:.1f}"); '
-                        'rclpy.shutdown()'
-                    ),
-                    initpose_x, initpose_y, initpose_yaw_deg
-                ],
+                cmd=['python3', '-c', f"""
+import rclpy, time, math
+from rclpy.node import Node
+from geometry_msgs.msg import PoseWithCovarianceStamped
+rclpy.init()
+n=Node('auto_initialpose')
+pub=n.create_publisher(PoseWithCovarianceStamped,'/initialpose',10)
+time.sleep(0.5)
+msg=PoseWithCovarianceStamped()
+msg.header.frame_id='map'
+msg.pose.pose.position.x={init_spawn_x}
+msg.pose.pose.position.y={init_spawn_y}
+msg.pose.pose.orientation.z=math.sin({init_spawn_yaw}/2.0)
+msg.pose.pose.orientation.w=math.cos({init_spawn_yaw}/2.0)
+msg.pose.covariance[0]=0.25; msg.pose.covariance[7]=0.25; msg.pose.covariance[35]=0.05
+for _ in range(6):
+    pub.publish(msg); time.sleep(0.2)
+rclpy.shutdown()
+"""],
                 output='screen'
             )
-        ]
+        ],
+        condition=IfCondition(PythonExpression([nav2_flag, ' and ', publish_init]))
     )
 
+    # ----------------- post-bringup utilities -----------------
+    # Clear costmaps once Nav2 is up, to avoid stale obstacles
     clear_costmaps = TimerAction(
-        period=12.0,  # ~2s after initial pose
+        period=18.0,
         actions=[
             ExecuteProcess(
-                cmd=['/bin/bash', '-lc', 'ros2 service call /global_costmap/clear_entirely_global_costmap std_srvs/srv/Empty "{}"'],
+                cmd=['/bin/bash','-lc','ros2 service call /global_costmap/clear_entirely_global_costmap std_srvs/srv/Empty "{}"'],
                 output='screen'
             ),
             ExecuteProcess(
-                cmd=['/bin/bash', '-lc', 'ros2 service call /local_costmap/clear_entirely_local_costmap std_srvs/srv/Empty "{}"'],
+                cmd=['/bin/bash','-lc','ros2 service call /local_costmap/clear_entirely_local_costmap std_srvs/srv/Empty "{}"'],
                 output='screen'
             ),
-        ]
+        ],
+        condition=IfCondition(nav2_flag)
     )
 
-    # ---------------- Launch Description ----------------
+    # ----------------- assemble description -----------------
     ld = LaunchDescription()
-    ld.add_action(log_robots_by_user)
-    ld.add_action(log_number_robots)
+    for a in (
+        ros_bridge_arg, rviz_arg, world_name_arg, robots_arg,
+        gui_config_arg, nav2_arg, map_name_arg, params_file_arg, auto_initpose_arg
+    ):
+        ld.add_action(a)
 
-    ld.add_action(ros_bridge_arg)
-    ld.add_action(rviz_arg)
-    ld.add_action(world_name_arg)
-    ld.add_action(robots_arg)
-    ld.add_action(gui_config_arg)
-    ld.add_action(nav2_arg)
-    ld.add_action(map_name_arg)
-    ld.add_action(params_file_arg)
-    ld.add_action(initpose_x_arg)
-    ld.add_action(initpose_y_arg)
-    ld.add_action(initpose_yaw_deg_arg)
-
-    ld.add_action(log_world_path)
-    ld.add_action(log_map_path)
     ld.add_action(base_group)
-
-    # Static TF fix
-    ld.add_action(static_tf_gz)
-    ld.add_action(static_tf_world)
-
-    # Robots + Nav2
-    for group in spawn_robots_group:
-        ld.add_action(group)
-
-    # Automation
-    ld.add_action(auto_initial_pose)
+    for g in spawn_robots_group:
+        ld.add_action(g)
+    ld.add_action(auto_initpose)
     ld.add_action(clear_costmaps)
 
     return ld
