@@ -9,31 +9,28 @@ import com.example.deliverybot.net.RosBridgeClient
 
 class AddressActivity : AppCompatActivity() {
     private val TAG = "DeliveryBot/Address"
+    private lateinit var tvStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        try {
-            setContentView(R.layout.activity_address)
-        } catch (t: Throwable) {
-            Log.e(TAG, "setContentView failed", t)
-            Toast.makeText(this, "UI error", Toast.LENGTH_SHORT).show()
-            finish()
-            return
-        }
+        setContentView(R.layout.activity_address)
 
-        val rg = findViewById<RadioGroup?>(R.id.rgLocations)
-        val etOther = findViewById<EditText?>(R.id.etOther)
-        val btnConfirm = findViewById<Button?>(R.id.btnConfirmAddress)
-
-        if (rg == null || etOther == null || btnConfirm == null) {
-            Log.e(TAG, "One or more views not found (rg=$rg, etOther=$etOther, btnConfirm=$btnConfirm)")
-            Toast.makeText(this, "App UI missing — cannot continue", Toast.LENGTH_SHORT).show()
-            finish()
-            return
-        }
+        val rg = findViewById<RadioGroup>(R.id.rgLocations)
+        val etOther = findViewById<EditText>(R.id.etOther)
+        val btnConfirm = findViewById<Button>(R.id.btnConfirmAddress)
+        tvStatus = findViewById(R.id.tvStatus)
 
         rg.setOnCheckedChangeListener { _, checkedId ->
             etOther.visibility = if (checkedId == R.id.rbOther) View.VISIBLE else View.GONE
+        }
+
+        // Subscribe to robot feedback (optional)
+        try {
+            RosBridgeClient.subscribe("/app/goal_status") { msg ->
+                runOnUiThread { tvStatus.text = "Robot: $msg" }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "subscribe failed", t)
         }
 
         btnConfirm.setOnClickListener {
@@ -43,7 +40,12 @@ class AddressActivity : AppCompatActivity() {
                 R.id.rbLobby -> "Lobby"
                 R.id.rbCafeteria -> "Cafeteria"
                 R.id.rbOther -> etOther.text.toString().ifBlank { "Other" }
-                else -> "Unknown"
+                else -> ""
+            }
+
+            if (selectedText.isBlank()) {
+                Toast.makeText(this, "Please select a valid location", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
 
             if (!RosBridgeClient.isConnected()) {
@@ -52,13 +54,13 @@ class AddressActivity : AppCompatActivity() {
             }
 
             try {
-                RosBridgeClient.publish("/app/address", selectedText)
-                Toast.makeText(this, "Address sent: $selectedText", Toast.LENGTH_SHORT).show()
+                RosBridgeClient.publish("/app/goal_name", selectedText)
+                tvStatus.text = "Sent: $selectedText"
+                Toast.makeText(this, "Sent to robot: $selectedText", Toast.LENGTH_SHORT).show()
             } catch (t: Throwable) {
-                Log.e(TAG, "Failed to publish address", t)
-                Toast.makeText(this, "Failed to send address", Toast.LENGTH_SHORT).show()
+                Log.e(TAG, "publish failed", t)
+                Toast.makeText(this, "Failed to send goal", Toast.LENGTH_SHORT).show()
             }
-            finish()
         }
     }
 }
