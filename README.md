@@ -7,6 +7,9 @@
   <img src="https://img.shields.io/badge/AI-YOLOv8-00FFFF?style=for-the-badge&logo=yolo&logoColor=black" />
   <img src="https://img.shields.io/badge/Python-3.10-3776AB?style=for-the-badge&logo=python&logoColor=white" />
   <img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" />
+  <a href="https://drive.google.com/drive/folders/1C4TrJgiFnbu7Z-GOPsxLilURMZpIFJ6u?usp=sharing">
+    <img src="https://img.shields.io/badge/SolidWorks-CAD_Files-DA291C?style=for-the-badge&logo=dassaultsystemes&logoColor=white" alt="SolidWorks CAD Files" />
+  </a>
 </div>
 
 <br />
@@ -21,9 +24,30 @@
   <sub>Mechanical design preview (SolidWorks). Click the animation to watch the full demo on LinkedIn.</sub>
 </p>
 
+## SolidWorks CAD Files
+
+<div align="center">
+  <a href="https://drive.google.com/drive/folders/1C4TrJgiFnbu7Z-GOPsxLilURMZpIFJ6u?usp=sharing">
+    <img src="https://img.shields.io/badge/SolidWorks-CAD_Files_(Google_Drive)-DA291C?style=for-the-badge&logo=dassaultsystemes&logoColor=white" alt="SolidWorks CAD Files - Google Drive" />
+  </a>
+  <br />
+  <sub>The complete mechanical design of the robot in native SolidWorks format. No sign-in needed: anyone with the link can view and download it.</sub>
+</div>
+
+The full **SolidWorks version of the robot** - the mechanical design previewed in the animation above - is hosted on Google Drive as a single ZIP archive (~52 MB):
+
+*   **Native SolidWorks models**: the complete mechanical design of the robot, ready to open, inspect, and edit in SolidWorks.
+*   **Design reference**: study the physical structure that the ROS 2 software stack and the `andino_description` model were built around.
+*   **Build your own**: adapt the models for 3D printing, laser cutting, or machining a replica of the robot.
+
+**[Open the SolidWorks CAD files on Google Drive](https://drive.google.com/drive/folders/1C4TrJgiFnbu7Z-GOPsxLilURMZpIFJ6u?usp=sharing)**
+
+---
+
 ## Table of Contents
 
 - [Overview](#overview)
+- [SolidWorks CAD Files](#solidworks-cad-files)
 - [Key Features](#key-features)
 - [System Architecture](#system-architecture)
 - [AI Chatbot Assistant (Rafiq)](#ai-chatbot-assistant-rafiq)
@@ -83,33 +107,9 @@ The project is divided into three main layers:
 
 #### Andino Package Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                        ANDINO ROBOT STACK                               │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                         │
-│  ┌─────────────────┐     ┌─────────────────┐     ┌───────────────────┐  │
-│  │ andino_firmware │────▶│   andino_base   │────▶│ andino_description│  │
-│  │    (Arduino)    │     │ (ROS 2 Driver)  │     │   (URDF/Xacro)    │  │
-│  │  Motor + Encoder│     │   Odometry      │     │   Robot Model     │  │
-│  └─────────────────┘     └─────────────────┘     └────────┬──────────┘  │
-│                                                           │             │
-│                                                           ▼             │
-│  ┌─────────────────┐     ┌─────────────────┐     ┌───────────────────┐  │
-│  │   andino_slam   │◀───▶│andino_navigation│◀────│  andino_bringup   │  │
-│  │ (slam_toolbox)  │     │     (Nav2)      │     │  (Launch Files)   │  │
-│  │  Map Building   │     │  Path Planning  │     │  System Startup   │  │
-│  └─────────────────┘     └────────┬────────┘     └───────────────────┘  │
-│                                   │                                     │
-│                                   ▼                                     │
-│                          ┌─────────────────┐                            │
-│                          │ andino_control  │                            │
-│                          │(diff_drive_ctrl)│                            │
-│                          │   /cmd_vel      │                            │
-│                          └─────────────────┘                            │
-│                                                                         │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+<p align="center">
+  <img src="docs/assets/andino-architecture.svg" alt="Andino robot stack architecture diagram" width="760">
+</p>
 
 ### 2. AI & Application Layer
 *   **`yolo_like_detector`**: Python node running the specific gesture recognition model.
@@ -138,35 +138,19 @@ The robot features a sophisticated **AI-powered conversational assistant** named
 
 ### Architecture Diagram
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                          CHATBOT SYSTEM                                 │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                         │
-│   ┌───────────────┐        ┌───────────────────┐        ┌─────────────┐│
-│   │  Mobile App   │◀──────▶│   Chat Bridge     │◀──────▶│  Llama LLM  ││
-│   │  (Android)    │ JSON   │   (ROS 2 Node)    │ Action │  (llama.cpp)││
-│   └───────────────┘        └─────────┬─────────┘        └─────────────┘│
-│                                      │                                  │
-│                    ┌─────────────────┼─────────────────┐                │
-│                    ▼                 ▼                 ▼                │
-│            ┌─────────────┐   ┌─────────────┐   ┌─────────────┐          │
-│            │  Navigation │   │   YOLO      │   │   TTS       │          │
-│            │  Commands   │   │   Vision    │   │   (Piper)   │          │
-│            └─────────────┘   └─────────────┘   └─────────────┘          │
-│                                                                         │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+<p align="center">
+  <img src="docs/assets/chatbot-architecture.svg" alt="Rafiq chatbot system architecture diagram" width="760">
+</p>
 
 ### Key Capabilities
 
-*   **🌐 Bilingual Support**: Responds in Arabic with English translation (format: `عربي ||| English`).
-*   **🗺️ Navigation Commands**: Understands "Go to Kitchen" → `[COMMAND: Kitchen]` → Robot moves.
-*   **🎮 Motion Control**: Commands like "Move forward" → `[ACTION: FORWARD]` with LIDAR safety checks.
-*   **📊 Analytics Queries**: "How many deliveries today?" → Reads CSV logs and provides statistics.
-*   **👁️ Vision Awareness**: Integrates YOLO detections to answer "What do you see?".
-*   **📸 Camera Snapshots**: Can send live camera images to the mobile app on request.
-*   **😂 Personality**: Built-in jokes, playful responses, and a friendly robot persona.
+*   **<img src="docs/assets/icons/globe.svg" alt="globe icon" width="18" height="18" valign="middle" /> Bilingual Support**: Responds in Arabic with English translation (format: `عربي ||| English`).
+*   **<img src="docs/assets/icons/map-pin.svg" alt="map pin icon" width="18" height="18" valign="middle" /> Navigation Commands**: Understands "Go to Kitchen" → `[COMMAND: Kitchen]` → Robot moves.
+*   **<img src="docs/assets/icons/gamepad.svg" alt="gamepad icon" width="18" height="18" valign="middle" /> Motion Control**: Commands like "Move forward" → `[ACTION: FORWARD]` with LIDAR safety checks.
+*   **<img src="docs/assets/icons/chart-bar.svg" alt="bar chart icon" width="18" height="18" valign="middle" /> Analytics Queries**: "How many deliveries today?" → Reads CSV logs and provides statistics.
+*   **<img src="docs/assets/icons/eye.svg" alt="eye icon" width="18" height="18" valign="middle" /> Vision Awareness**: Integrates YOLO detections to answer "What do you see?".
+*   **<img src="docs/assets/icons/camera.svg" alt="camera icon" width="18" height="18" valign="middle" /> Camera Snapshots**: Can send live camera images to the mobile app on request.
+*   **<img src="docs/assets/icons/smile.svg" alt="smile icon" width="18" height="18" valign="middle" /> Personality**: Built-in jokes, playful responses, and a friendly robot persona.
 
 ### ROS 2 Topics
 
@@ -197,12 +181,12 @@ A real-time **analytics dashboard** built with **Streamlit** that automatically 
 
 ### Dashboard Features
 
-*   **🔄 Auto-Sync**: Dashboard automatically refreshes every 5 seconds to stay synchronized with live robot data.
-*   **📦 KPI Metrics**: Total orders, success rate, top destination, average trip duration.
-*   **📈 Interactive Charts**: Orders over time, status distribution (pie chart), hourly volume analysis.
-*   **📋 Activity Log**: Recent deliveries with status highlighting.
-*   **📅 Custom Date Range**: Filter data by Today, Last Week, Last Month, Last Year, or **any custom date range**.
-*   **📥 Export Options**: 
+*   **<img src="docs/assets/icons/sync.svg" alt="sync icon" width="18" height="18" valign="middle" /> Auto-Sync**: Dashboard automatically refreshes every 5 seconds to stay synchronized with live robot data.
+*   **<img src="docs/assets/icons/package.svg" alt="package icon" width="18" height="18" valign="middle" /> KPI Metrics**: Total orders, success rate, top destination, average trip duration.
+*   **<img src="docs/assets/icons/chart-line.svg" alt="line chart icon" width="18" height="18" valign="middle" /> Interactive Charts**: Orders over time, status distribution (pie chart), hourly volume analysis.
+*   **<img src="docs/assets/icons/list.svg" alt="list icon" width="18" height="18" valign="middle" /> Activity Log**: Recent deliveries with status highlighting.
+*   **<img src="docs/assets/icons/calendar.svg" alt="calendar icon" width="18" height="18" valign="middle" /> Custom Date Range**: Filter data by Today, Last Week, Last Month, Last Year, or **any custom date range**.
+*   **<img src="docs/assets/icons/download.svg" alt="download icon" width="18" height="18" valign="middle" /> Export Options**: 
     - **CSV Download**: Export filtered data for any selected time period.
     - **PDF Reports**: Generate professional PDF reports with charts for any custom date range.
 
@@ -548,3 +532,4 @@ We would like to express our sincere gratitude to our project supervisors for th
 <div align="center">
   <sub>Created for HTI Mechatronics Graduation Project</sub>
 </div>
+
