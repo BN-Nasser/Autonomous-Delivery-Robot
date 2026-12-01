@@ -280,7 +280,9 @@ cuda_report() {
   fi
   for f in $libs; do
     # libcuda.so.1 / libnvidia-* belong to the NVIDIA driver, which this script never installs.
-    if ldd "$f" 2>/dev/null | grep 'not found' | grep -qvE 'libcuda\.so|libnvidia'; then warn "$f has unresolved libraries"; missing=1; fi
+    # The other libraries sit next to this one or in the CUDA folder, so look there too.
+    unresolved="$(LD_LIBRARY_PATH="$(dirname "$f"):$(dirname "$f")/..:/usr/local/cuda/lib64:${LD_LIBRARY_PATH:-}" ldd "$f" 2>/dev/null | grep 'not found' | grep -vE 'libcuda\.so|libnvidia' | awk '{print $1}' | tr '\n' ' ')"
+    if [ -n "$unresolved" ]; then warn "$f cannot find: $unresolved"; missing=1; fi
   done
   ldconfig -p 2>/dev/null | grep -q 'libcuda\.so\.1' || warn "the NVIDIA driver library (libcuda.so.1) is not on this machine; the CUDA libraries will find it once a driver is installed"
   [ "$missing" -eq 0 ] && ok "chatbot mode: GPU. CUDA libraries built: $(printf '%s\n' "$libs" | xargs -n1 basename | sort -u | tr '\n' ' ')"
