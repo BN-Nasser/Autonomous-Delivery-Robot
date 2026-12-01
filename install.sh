@@ -139,19 +139,38 @@ if [ -f /usr/local/include/onnxruntime_cxx_api.h ] || [ -f /usr/include/onnxrunt
   ok "already present"
 else
   ONNX_VERSION="1.14.1"
-  case "$(uname -m)" in
-    x86_64)  ONNX_DIR="onnxruntime-linux-x64-${ONNX_VERSION}" ;;
-    aarch64) ONNX_DIR="onnxruntime-linux-aarch64-${ONNX_VERSION}" ;;
-    *) die "unsupported architecture $(uname -m): install onnxruntime C++ manually" ;;
-  esac
-  TMPD="$(mktemp -d)"
-  wget -q --show-progress "https://github.com/microsoft/onnxruntime/releases/download/v${ONNX_VERSION}/${ONNX_DIR}.tgz" -O "$TMPD/ort.tgz"
-  tar -xzf "$TMPD/ort.tgz" -C "$TMPD"
-  $SUDO cp -r "$TMPD/${ONNX_DIR}/include/"* /usr/local/include/
-  $SUDO cp -r "$TMPD/${ONNX_DIR}/lib/"* /usr/local/lib/
+  if [ -n "${ONNXRUNTIME_ROOT:-}" ]; then
+    # Your own copy: a folder holding include/ and lib/.
+    [ -f "$ONNXRUNTIME_ROOT/include/onnxruntime_cxx_api.h" ] || die "ONNXRUNTIME_ROOT=$ONNXRUNTIME_ROOT has no include/onnxruntime_cxx_api.h"
+    ORT_INC="$ONNXRUNTIME_ROOT/include"
+    ORT_LIB="$ONNXRUNTIME_ROOT/lib"
+  else
+    # The GitHub release tarballs are gone, so take the same version from NuGet.
+    case "$(uname -m)" in
+      x86_64)  ORT_RID="linux-x64" ;;
+      aarch64) ORT_RID="linux-arm64" ;;
+      *) die "unsupported architecture $(uname -m): install onnxruntime C++ yourself and set ONNXRUNTIME_ROOT=/path (with include/ and lib/)" ;;
+    esac
+    TMPD="$(mktemp -d)"
+    ORT_URL="https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ONNX_VERSION}/microsoft.ml.onnxruntime.${ONNX_VERSION}.nupkg"
+    curl -fsSL "$ORT_URL" -o "$TMPD/ort.nupkg" \
+      || die "could not download $ORT_URL. Get onnxruntime ${ONNX_VERSION} yourself and re-run with ONNXRUNTIME_ROOT=/path (with include/ and lib/)"
+    python3 - "$TMPD/ort.nupkg" "$TMPD/ort" "$ORT_RID" <<'PY'
+import sys, zipfile
+pkg, out, rid = sys.argv[1:4]
+with zipfile.ZipFile(pkg) as z:
+    z.extractall(out)
+PY
+    ORT_INC="$TMPD/ort/build/native/include"
+    ORT_LIB="$TMPD/ort/runtimes/$ORT_RID/native"
+    [ -f "$ORT_INC/onnxruntime_cxx_api.h" ] || die "downloaded package has no onnxruntime headers"
+  fi
+  $SUDO mkdir -p /usr/local/include /usr/local/lib
+  $SUDO cp -r "$ORT_INC/"* /usr/local/include/
+  $SUDO cp -r "$ORT_LIB/"* /usr/local/lib/
   $SUDO ldconfig
-  rm -rf "$TMPD"
-  ok "installed ONNX Runtime ${ONNX_VERSION} headers and libs"
+  [ -n "${TMPD:-}" ] && rm -rf "$TMPD"
+  ok "installed ONNX Runtime headers and libs"
 fi
 
 # ---------------------------------------------------------------- models (once)
