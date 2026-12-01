@@ -121,13 +121,15 @@ jobs:
     # then really start ./app and ./chat headless and check them while they run.
     needs: scripts-and-python
     runs-on: ubuntu-22.04
+    container: ubuntu:22.04
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
-      - name: Free disk space
+      - name: Bare Ubuntu 22.04 (only what the CI actions themselves need)
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update && apt-get install -y git curl net-tools procps tar zstd ca-certificates python3
           df -h /
+      - uses: actions/checkout@v4
       - name: Cache the model files
         uses: actions/cache@v4
         with:

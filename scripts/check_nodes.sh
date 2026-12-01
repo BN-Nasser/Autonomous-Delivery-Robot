@@ -21,6 +21,8 @@ PY
 )
   while read -r pkg exe; do
     [ -z "$pkg" ] && continue
+    # Optional in the launch file (start_map_http defaults to false) and not part of this repo.
+    [ "$pkg" = "map_http_bridge" ] && { echo "skip $pkg/$exe (optional, off by default)"; continue; }
     if ros2 pkg executables "$pkg" 2>/dev/null | grep -q " $exe\$"; then echo "ok   $pkg/$exe"
     else echo "MISSING $pkg/$exe (named in $lf)"; bad=1; fi
   done <<< "$pkgs"
