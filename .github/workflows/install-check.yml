@@ -142,9 +142,12 @@ jobs:
           python3 scripts/check_install_log.py /tmp/install.log
       - name: Start ./app and ./chat headless
         run: |
-          setsid ./app > /tmp/app.log 2>&1 &
+          # A backgrounded job in CI starts with SIGINT ignored (a terminal does not do that), so
+          # reset it first: then Ctrl+C below behaves as it does for a person at a terminal.
+          start() { setsid python3 -c 'import os,signal,sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' "$@"; }
+          start ./app > /tmp/app.log 2>&1 &
           echo $! > /tmp/app.pid
-          setsid ./chat > /tmp/chat.log 2>&1 &
+          start ./chat > /tmp/chat.log 2>&1 &
           echo $! > /tmp/chat.pid
           sleep 5; cat /tmp/app.pid /tmp/chat.pid
       - name: Both stacks are really running
@@ -157,8 +160,8 @@ jobs:
           exit $rc
       - name: Clean shutdown
         run: |
-          # ros2 launch shuts everything down on SIGTERM (a backgrounded job in CI ignores SIGINT, a terminal Ctrl+C does not).
-          pkill -TERM -f 'ros2 launch' || true
+          # The same signal a Ctrl+C sends.
+          pkill -INT -f 'ros2 launch' || true
           for i in $(seq 1 12); do pgrep -f 'ros2 launch|llama_node|whisper_server_node|piper_node|rosbridge_websocket' >/dev/null || break; sleep 5; done
           pkill -f streamlit || true   # the dashboard is started in the background by ./app, as designed
           if pgrep -fa 'ros2 launch|llama_node|whisper_server_node|piper_node|rosbridge_websocket'; then echo "processes left after shutdown"; exit 1; fi

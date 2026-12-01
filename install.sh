@@ -279,8 +279,10 @@ cuda_report() {
     return 0
   fi
   for f in $libs; do
-    if ldd "$f" 2>/dev/null | grep -q 'not found'; then warn "$f has unresolved libraries"; missing=1; fi
+    # libcuda.so.1 / libnvidia-* belong to the NVIDIA driver, which this script never installs.
+    if ldd "$f" 2>/dev/null | grep 'not found' | grep -qvE 'libcuda\.so|libnvidia'; then warn "$f has unresolved libraries"; missing=1; fi
   done
+  ldconfig -p 2>/dev/null | grep -q 'libcuda\.so\.1' || warn "the NVIDIA driver library (libcuda.so.1) is not on this machine; the CUDA libraries will find it once a driver is installed"
   [ "$missing" -eq 0 ] && ok "chatbot mode: GPU. CUDA libraries built: $(printf '%s\n' "$libs" | xargs -n1 basename | sort -u | tr '\n' ' ')"
   if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
     ok "device the chatbot will use: $(nvidia-smi -L | head -n1)"
