@@ -303,6 +303,12 @@ build_workspace() {
   cuda_args=(-DDELIVERYBOT_CUDA="${DB_CUDA:-OFF}")
   [ -n "${DELIVERYBOT_CUDA_ARCHS:-}" ] && cuda_args+=(-DCMAKE_CUDA_ARCHITECTURES="$DELIVERYBOT_CUDA_ARCHS")
   [ -d /usr/local/cuda/bin ] && export PATH="/usr/local/cuda/bin:$PATH"
+  if [ "${DB_CUDA:-OFF}" = "ON" ] && ! ldconfig -p 2>/dev/null | grep -q 'libcuda\.so\.1'; then
+    # The CUDA libraries are built, but this machine has no NVIDIA driver library to link
+    # against (for example a build server). Link anyway; the driver supplies it at run time.
+    warn "libcuda.so.1 (NVIDIA driver) not found on this machine: linking without it"
+    cuda_args+=(-DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined)
+  fi
   say "chatbot build mode: CUDA=${DB_CUDA:-OFF}"
   colcon build --symlink-install --cmake-args "${cuda_args[@]}"
   ok "built"

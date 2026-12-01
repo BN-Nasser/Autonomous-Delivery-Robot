@@ -35,7 +35,7 @@ has_topic()  { ros2 topic list 2>/dev/null | grep -qE "$1"; }
 logs_have()  { cat "$APP_LOG" "$CHAT_LOG" 2>/dev/null | grep -qiE "$1"; }
 
 wait_for "dashboard answers on 8502" curl -fsS http://127.0.0.1:8502/_stcore/health
-wait_for "rosbridge listens on 9090" bash -c "(ss -ltn || netstat -ltn) 2>/dev/null | grep -q ':9090 '"
+wait_for "rosbridge listens on 9090" bash -c "exec 3<>/dev/tcp/127.0.0.1/9090"
 for n in rosbridge_websocket web_video_server app_goal_gateway order_logger_node yasmin_viewer; do
   wait_for "node /$n is up" has_node "/${n}\$"
 done
