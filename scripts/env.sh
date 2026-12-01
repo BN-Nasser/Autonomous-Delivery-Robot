@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by ./app, ./chat and the Docker entrypoint (do not run directly).
 # Puts the project's private Python environment (.venv, made by install.sh) first,
 # and keeps ~/.local packages out of it.
