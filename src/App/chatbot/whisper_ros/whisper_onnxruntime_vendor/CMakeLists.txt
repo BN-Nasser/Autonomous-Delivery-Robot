@@ -27,11 +27,13 @@ find_package(ament_cmake REQUIRED)
 # Define a vendor package installation directory
 set(ONNXRUNTIME_INSTALL_DIR "${CMAKE_BINARY_DIR}/onnxruntime-linux-${ARCHITECTURE}${GPU}-${ONNXRUNTIME_VERSION}")
 
-# Add a custom target to download and extract the prebuilt ONNX Runtime
-find_program(CURL_EXECUTABLE curl REQUIRED)
-
-if(NOT CURL_EXECUTABLE)
-    message(FATAL_ERROR "curl is required to download ONNX Runtime but was not found.")
+# The GitHub release tarballs are gone, so ONNX Runtime comes from NuGet (see fetch_onnxruntime.py).
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(ONNX_PYTHON ${Python3_EXECUTABLE})
+if(ONNX_GPU)
+    set(ONNX_FLAVOR "gpu")
+else()
+    set(ONNX_FLAVOR "cpu")
 endif()
 
 # First, create a custom command that produces the .so file as output
@@ -39,8 +41,7 @@ add_custom_command(
     OUTPUT ${ONNXRUNTIME_INSTALL_DIR}/lib/libonnxruntime.so
     COMMENT "Downloading and extracting ONNX Runtime ${ONNXRUNTIME_VERSION}"
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}
-    COMMAND ${CURL_EXECUTABLE} -L -o ${CMAKE_BINARY_DIR}/onnxruntime.tgz ${ONNXRUNTIME_URL}
-    COMMAND ${CMAKE_COMMAND} -E tar xzf ${CMAKE_BINARY_DIR}/onnxruntime.tgz
+    COMMAND ${ONNX_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/fetch_onnxruntime.py ${ONNXRUNTIME_VERSION} ${ARCHITECTURE} ${ONNX_FLAVOR} ${ONNXRUNTIME_INSTALL_DIR}
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     VERBATIM
 )
