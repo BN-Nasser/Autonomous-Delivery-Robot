@@ -116,6 +116,56 @@ jobs:
           ./scripts/check_nodes.sh --running || ok=0
           test "$ok" = 1
 
+  full-run:
+    # Clean Ubuntu 22.04 runner (no ROS on it): install.sh from scratch with the real models,
+    # then really start ./app and ./chat headless and check them while they run.
+    needs: scripts-and-python
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Cache the model files
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: models-${{ hashFiles('scripts/prefetch_models.py') }}
+      - name: install.sh from scratch (installs ROS, conda env, models, builds)
+        run: |
+          test ! -d /opt/ros/humble
+          ./install.sh 2>&1 | tee /tmp/install.log
+          python3 scripts/check_install_log.py /tmp/install.log
+      - name: Start ./app and ./chat headless
+        run: |
+          setsid ./app > /tmp/app.log 2>&1 &
+          echo $! > /tmp/app.pid
+          setsid ./chat > /tmp/chat.log 2>&1 &
+          echo $! > /tmp/chat.pid
+          sleep 5; cat /tmp/app.pid /tmp/chat.pid
+      - name: Both stacks are really running
+        run: |
+          rc=0
+          scripts/run_check.sh /tmp/app.log /tmp/chat.log 900 || rc=$?
+          echo "=============== app.log"; tail -120 /tmp/app.log
+          echo "=============== chat.log"; tail -200 /tmp/chat.log
+          echo "=============== dashboard.log"; tail -30 ~/.ros/dashboard.log || true
+          exit $rc
+      - name: Clean shutdown
+        run: |
+          for f in /tmp/chat.pid /tmp/app.pid; do kill -INT -- "-$(cat $f)" || true; done
+          for i in $(seq 1 12); do pgrep -f 'ros2 launch|llama|whisper|piper|rosbridge|streamlit' >/dev/null || break; sleep 5; done
+          pkill -f streamlit || true
+          if pgrep -fa 'ros2 launch|llama_ros|whisper|piper_ros|rosbridge'; then echo "processes left after shutdown"; exit 1; fi
+          echo "everything stopped"
+      - name: Second install.sh run downloads nothing
+        run: |
+          ./install.sh 2>&1 | tee /tmp/second.log
+          grep -q "already downloaded" /tmp/second.log || grep -q "Skipping" /tmp/second.log
+          ! grep -qE "^(Get:[0-9]+|Downloading |Collecting )" /tmp/second.log
+
   models-reuse:
     # Downloads the real model files once with the prefetch script, then runs the same
     # C++ downloader the chatbot nodes use and checks it reuses them without downloading.

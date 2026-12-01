@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Checks a RUNNING stack (./app and ./chat already started by the caller).
+#   scripts/run_check.sh APP_LOG CHAT_LOG [WAIT_SECONDS]
+# Asserts: dashboard answers, the expected ROS nodes and action servers are up, the
+# model nodes report their models, topics exist, and the logs hold no errors.
+# Exit code 0 = everything held. Prints what it saw either way.
+set +u
+APP_LOG="${1:?app log}"; CHAT_LOG="${2:?chat log}"; WAIT="${3:-900}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091
+source /opt/ros/humble/setup.bash
+# shellcheck disable=SC1091
+source "$ROOT/scripts/env.sh"
+# shellcheck disable=SC1091
+source "$ROOT/install/setup.bash"
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+bad=0
+pass() { echo "PASS  $*"; }
+fail() { echo "FAIL  $*"; bad=1; }
+
+wait_for() {  # wait_for "description" command...
+  local what="$1"; shift
+  local t=0
+  while [ "$t" -lt "$WAIT" ]; do
+    if "$@" >/dev/null 2>&1; then pass "$what (after ${t}s)"; return 0; fi
+    sleep 5; t=$((t+5))
+  done
+  fail "$what (not seen within ${WAIT}s)"; return 1
+}
+has_node()   { ros2 node list 2>/dev/null | grep -qE "$1"; }
+has_action() { ros2 action list 2>/dev/null | grep -qE "$1"; }
+has_topic()  { ros2 topic list 2>/dev/null | grep -qE "$1"; }
+logs_have()  { cat "$APP_LOG" "$CHAT_LOG" 2>/dev/null | grep -qiE "$1"; }
+
+wait_for "dashboard answers on 8502" curl -fsS http://127.0.0.1:8502/_stcore/health
+wait_for "rosbridge listens on 9090" bash -c "(ss -ltn || netstat -ltn) 2>/dev/null | grep -q ':9090 '"
+for n in rosbridge_websocket web_video_server app_goal_gateway order_logger_node chat_bot_node; do
+  wait_for "node /$n is up" has_node "/${n}\$"
+done
+wait_for "a llama node is up"   has_node "llama"
+wait_for "a whisper node is up" has_node "whisper"
+wait_for "a piper node is up"   has_node "piper"
+wait_for "llama action server is up" has_action "llama"
+
+echo "---- ros2 node list";   ros2 node list 2>&1
+echo "---- ros2 action list"; ros2 action list 2>&1
+echo "---- ros2 topic list";  ros2 topic list 2>&1
+has_topic "^/rosout\$" && pass "/rosout exists" || fail "/rosout missing"
+has_topic "llama|whisper|piper|chat" && pass "chatbot topics exist" || fail "no chatbot topics"
+
+# Models: give the nodes time to load, then look for their own log lines.
+for pat in "llama" "whisper" "piper"; do
+  t=0; while [ "$t" -lt "$WAIT" ] && ! logs_have "${pat}.*(model|loaded|ready|started|server)"; do sleep 5; t=$((t+5)); done
+  logs_have "${pat}.*(model|loaded|ready|started|server)" && pass "$pat reported its model in the log" || fail "$pat never reported a model in the log"
+done
+
+# Errors in the logs. Known-harmless lines can be added to the allow list below.
+ALLOW='NO_SUCH_THING_YET'
+errs=$(cat "$APP_LOG" "$CHAT_LOG" 2>/dev/null | grep -iE 'traceback|\[ERROR\]|fatal|segmentation|process has died|exception' | grep -vE "$ALLOW" | head -40)
+if [ -n "$errs" ]; then echo "$errs"; fail "errors found in logs"; else pass "no errors in the app/chat logs"; fi
+exit $bad
