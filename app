@@ -68,6 +68,32 @@ export CYCLONEDDS_URI="file://${WS_ROOT}/src/andino/andino_bringup/config/cyclon
 echo "Using ROS_DOMAIN_ID=${ROS_DOMAIN_ID}, ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY}"
 echo "Using CYCLONEDDS_URI=${CYCLONEDDS_URI}"
 
+# ---------- Streamlit Dashboard (started first: ros2 launch below keeps running in the foreground) ----------
+DASHBOARD_SCRIPT="${WS_ROOT}/src/App/order_logger/dashboard/dashboard.py"
+if [[ -f "${DASHBOARD_SCRIPT}" ]]; then
+  # Kill any existing dashboard on this port
+  if pgrep -f "streamlit.*${DASHBOARD_PORT}" >/dev/null; then
+    echo "  -> Dashboard already running on port ${DASHBOARD_PORT}"
+  else
+    echo "  -> Starting Streamlit Dashboard on port ${DASHBOARD_PORT}..."
+    
+    # Dependencies come from ./install.sh (requirements.txt); nothing is installed here.
+    if ! python3 -c "import streamlit" >/dev/null 2>&1; then
+      echo "  !! streamlit is not installed. Run ./install.sh first."
+    fi
+
+    nohup python3 -m streamlit run "${DASHBOARD_SCRIPT}" \
+      --server.port="${DASHBOARD_PORT}" \
+      --server.address="0.0.0.0" \
+      --server.headless=true \
+      > "${LOG_DIR}/dashboard.log" 2>&1 &
+    echo "  -> Dashboard started: http://0.0.0.0:${DASHBOARD_PORT}"
+    echo "     Log: ${LOG_DIR}/dashboard.log"
+  fi
+else
+  echo "  !! Dashboard script not found: ${DASHBOARD_SCRIPT}"
+fi
+
 # ---------- Launch ----------
 echo "==> launching ${PKG}/app.launch.py (rosbridge:${ROSBRIDGE_PORT}, web_video:${WEB_VIDEO_PORT}, slam:${START_SLAM}, map_http:${START_MAP_HTTP}, map_http_port:${MAP_HTTP_PORT})"
 
@@ -132,32 +158,6 @@ if [[ ${RC} -ne 0 ]]; then
   fi
 
   echo "Minimal stack started. Logs in ${LOG_DIR}/"
-fi
-
-# ---------- Streamlit Dashboard (always start in background) ----------
-DASHBOARD_SCRIPT="${WS_ROOT}/src/App/order_logger/dashboard/dashboard.py"
-if [[ -f "${DASHBOARD_SCRIPT}" ]]; then
-  # Kill any existing dashboard on this port
-  if pgrep -f "streamlit.*${DASHBOARD_PORT}" >/dev/null; then
-    echo "  -> Dashboard already running on port ${DASHBOARD_PORT}"
-  else
-    echo "  -> Starting Streamlit Dashboard on port ${DASHBOARD_PORT}..."
-    
-    # Dependencies come from ./install.sh (requirements.txt); nothing is installed here.
-    if ! python3 -c "import streamlit" >/dev/null 2>&1; then
-      echo "  !! streamlit is not installed. Run ./install.sh first."
-    fi
-
-    nohup python3 -m streamlit run "${DASHBOARD_SCRIPT}" \
-      --server.port="${DASHBOARD_PORT}" \
-      --server.address="0.0.0.0" \
-      --server.headless=true \
-      > "${LOG_DIR}/dashboard.log" 2>&1 &
-    echo "  -> Dashboard started: http://0.0.0.0:${DASHBOARD_PORT}"
-    echo "     Log: ${LOG_DIR}/dashboard.log"
-  fi
-else
-  echo "  !! Dashboard script not found: ${DASHBOARD_SCRIPT}"
 fi
 
 exit 0
