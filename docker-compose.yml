@@ -9,6 +9,7 @@ x-robot: &robot
   image: delivery-bot:latest
   network_mode: host
   restart: unless-stopped
+  init: true   # forwards Ctrl+C / docker stop to ./app and ./chat so they shut down cleanly
   environment:
     ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
     ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}

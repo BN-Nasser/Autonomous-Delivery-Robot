@@ -434,9 +434,9 @@ fi
 say "Workspace link (~/ws)"
 if [ -e "$HOME/ws" ] || [ -L "$HOME/ws" ]; then
   if [ "$(cd "$HOME/ws" 2>/dev/null && pwd -P)" = "$ROOT" ]; then
-    ok "~/ws already points to $ROOT"
+    ok "$HOME/ws already points to $ROOT"
   else
-    warn "~/ws already exists and is not this folder; leaving it alone. The project reads some files from ~/ws/src/App, so either clone into ~/ws or move it away."
+    warn "$HOME/ws already exists and is not this folder; leaving it alone. The project reads some files from ~/ws/src/App, so either clone into ~/ws or move it away."
   fi
 else
   ln -s "$ROOT" "$HOME/ws"

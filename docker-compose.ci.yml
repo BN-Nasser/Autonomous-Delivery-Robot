@@ -1,0 +1,10 @@
+# CI only: writes the app and chat output to /logs so scripts/run_check.sh can read it.
+services:
+  app:
+    command: ["bash", "-c", "./app > /logs/app.log 2>&1"]
+    volumes:
+      - /tmp/dlogs:/logs
+  chat:
+    command: ["bash", "-c", "./chat > /logs/chat.log 2>&1"]
+    volumes:
+      - /tmp/dlogs:/logs
