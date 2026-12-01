@@ -163,7 +163,7 @@ install_ros() {
 
 self_check() {
   say "Self-check"
-  load_env_file && [ -x "$VPY" ] || die "no conda environment found. Run ./install.sh first."
+  if ! load_env_file || [ ! -x "$VPY" ]; then die "no conda environment found. Run ./install.sh first."; fi
   set +u
   # shellcheck disable=SC1091
   source /opt/ros/humble/setup.bash
