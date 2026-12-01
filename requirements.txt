@@ -22,6 +22,8 @@ plotly
 streamlit
 waitress
 tornado
+cbor2
+ujson
 pymongo
 gTTS
 websockets

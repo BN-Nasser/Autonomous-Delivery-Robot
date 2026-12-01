@@ -15,15 +15,17 @@ source "$ROOT/scripts/env.sh"
 source "$ROOT/install/setup.bash"
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
 bad=0
+START=$(date +%s)
 pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; bad=1; }
 
 wait_for() {  # wait_for "description" command...
   local what="$1"; shift
-  local t=0
-  while [ "$t" -lt "$WAIT" ]; do
+  while :; do
+    local t=$(( $(date +%s) - START ))
     if "$@" >/dev/null 2>&1; then pass "$what (after ${t}s)"; return 0; fi
-    sleep 5; t=$((t+5))
+    [ "$t" -ge "$WAIT" ] && break
+    sleep 5
   done
   fail "$what (not seen within ${WAIT}s)"; return 1
 }
@@ -50,7 +52,7 @@ has_topic "llama|whisper|piper|chat" && pass "chatbot topics exist" || fail "no 
 
 # Models: give the nodes time to load, then look for their own log lines.
 for pat in "llama" "whisper" "piper"; do
-  t=0; while [ "$t" -lt "$WAIT" ] && ! logs_have "${pat}.*(model|loaded|ready|started|server)"; do sleep 5; t=$((t+5)); done
+  while ! logs_have "${pat}.*(model|loaded|ready|started|server)" && [ $(( $(date +%s) - START )) -lt "$WAIT" ]; do sleep 5; done
   logs_have "${pat}.*(model|loaded|ready|started|server)" && pass "$pat reported its model in the log" || fail "$pat never reported a model in the log"
 done
 
