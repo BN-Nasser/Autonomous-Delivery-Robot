@@ -267,7 +267,7 @@ That is the whole setup. In order, the script:
 1. Checks that you are on Ubuntu 22.04.
 2. Installs ROS 2 Humble from the official ROS apt repository, unless `/opt/ros/humble` is already there (then it moves on).
 3. Installs the system packages and ROS dependencies (`rosdep`).
-4. Creates a private Python environment in `.venv` and installs every Python package into it. Nothing goes into your system Python or `~/.local`, and anything already installed there is ignored, so old or conflicting versions cannot break the project.
+4. Installs Miniconda if you do not have conda (an existing conda is reused), then creates a conda environment called `delivery-bot` with Python 3.10, the same version ROS 2 Humble uses. Every Python package goes into that environment. Nothing goes into your system Python or `~/.local`, and anything already installed there is ignored, so old or conflicting versions cannot break the project. Your own conda settings are not changed.
 5. Installs the ONNX Runtime headers the chatbot's voice needs.
 6. Downloads the chatbot models (Qwen2.5-Coder-3B ~2.1 GB, Whisper small ~0.5 GB, Piper voice ~63 MB) into the Hugging Face cache.
 7. Builds the workspace with `colcon`.
@@ -289,9 +289,9 @@ cd ws
 ./chat
 ```
 
-`./app` and `./chat` always use the `.venv` environment, so you never need to activate anything by hand.
+`./app` and `./chat` always use the `delivery-bot` environment, so you never need to activate anything by hand.
 
-**What goes into `~/.bashrc`.** The installer adds one block between the markers `# >>> delivery-bot >>>` and `# <<< delivery-bot <<<`. It sources ROS 2 Humble, activates `.venv` and sources this workspace's `install/setup.bash`, so commands like `ros2 launch andino_gz ...` work in any new terminal. Running the installer again never duplicates the block. To take it out:
+**What goes into `~/.bashrc`.** The installer adds one block between the markers `# >>> delivery-bot >>>` and `# <<< delivery-bot <<<`. It sources ROS 2 Humble, puts the `delivery-bot` environment on your PATH and sources this workspace's `install/setup.bash`, so commands like `ros2 launch andino_gz ...` work in any new terminal. Running the installer again never duplicates the block. To take it out:
 
 ```bash
 cd ws
@@ -457,8 +457,8 @@ cd ws
 ├── test/             # Hardware, sensor, and integration test scripts
 ├── app               # Executable launcher for the application backend
 ├── chat              # Executable launcher for the Rafiq chatbot stack
-├── install.sh        # One-command installer (ROS, private .venv, models, build)
-├── scripts/          # env.sh (loads .venv for ./app and ./chat), model prefetch
+├── install.sh        # One-command installer (ROS, conda env, models, build)
+├── scripts/          # env.sh (loads the conda env for ./app and ./chat), model prefetch
 ├── install_deps.sh   # Dependencies only (calls install.sh --no-build)
 ├── requirements.txt  # Python dependencies (single resolver pass)
 ├── requirements-xtts.txt # Optional Coqui XTTS voice
