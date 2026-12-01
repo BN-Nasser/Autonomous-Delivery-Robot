@@ -4,9 +4,19 @@ project(llama_cpp_vendor)
 include(FetchContent)
 find_package(ament_cmake REQUIRED)
 
-# Enable CUDA/GPU acceleration for faster inference
-set(GGML_CUDA ON CACHE BOOL "Enable CUDA support" FORCE)
-set(LLAMA_CUDA ON CACHE BOOL "Enable CUDA support" FORCE)
+# Use CUDA/GPU acceleration when the CUDA Toolkit is installed, otherwise build
+# for CPU. Force it either way with -DDELIVERYBOT_CUDA=ON or -DDELIVERYBOT_CUDA=OFF.
+if(NOT DEFINED DELIVERYBOT_CUDA)
+  find_package(CUDAToolkit QUIET)
+  if(CUDAToolkit_FOUND)
+    set(DELIVERYBOT_CUDA ON)
+  else()
+    set(DELIVERYBOT_CUDA OFF)
+  endif()
+endif()
+message(STATUS "llama_cpp_vendor: CUDA support = ${DELIVERYBOT_CUDA}")
+set(GGML_CUDA ${DELIVERYBOT_CUDA} CACHE BOOL "Enable CUDA support" FORCE)
+set(LLAMA_CUDA ${DELIVERYBOT_CUDA} CACHE BOOL "Enable CUDA support" FORCE)
 
 FetchContent_Declare(
   llama
