@@ -70,9 +70,12 @@ jobs:
             if curl -fsS http://127.0.0.1:8502/_stcore/health >/dev/null 2>&1; then echo "dashboard is up after $((i*5))s"; break; fi
             sleep 5
           done
-          curl -fsS http://127.0.0.1:8502/_stcore/health
-          (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && echo "rosbridge is listening on 9090"
-          tail -30 /tmp/app.log
+          ok=1
+          curl -fsS http://127.0.0.1:8502/_stcore/health || ok=0
+          for i in $(seq 1 12); do (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && break; sleep 5; done
+          (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && echo "rosbridge is listening on 9090" || ok=0
+          echo "---- app.log"; tail -60 /tmp/app.log; echo "---- dashboard.log"; tail -30 ~/.ros/dashboard.log || true
+          test "$ok" = 1
 
   fresh-ubuntu-polluted:
     # The real "any user" path: a bare Ubuntu 22.04 with no ROS, and a Python
@@ -105,9 +108,12 @@ jobs:
             if curl -fsS http://127.0.0.1:8502/_stcore/health >/dev/null 2>&1; then echo "dashboard is up after $((i*5))s"; break; fi
             sleep 5
           done
-          curl -fsS http://127.0.0.1:8502/_stcore/health
-          (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && echo "rosbridge is listening on 9090"
-          tail -30 /tmp/app.log
+          ok=1
+          curl -fsS http://127.0.0.1:8502/_stcore/health || ok=0
+          for i in $(seq 1 12); do (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && break; sleep 5; done
+          (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && echo "rosbridge is listening on 9090" || ok=0
+          echo "---- app.log"; tail -60 /tmp/app.log; echo "---- dashboard.log"; tail -30 ~/.ros/dashboard.log || true
+          test "$ok" = 1
 
   models-reuse:
     # Downloads the real model files once with the prefetch script, then runs the same
