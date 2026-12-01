@@ -5,7 +5,12 @@ The chatbot launch file (src/App/chatbot/chatbot_ros/launch) names these exact
 repos and files. Keep this list in sync with it.
 Usage: prefetch_models.py [--list]
 """
+import os
 import sys
+
+# The C++ downloaders in llama_ros, whisper_ros and piper_ros always use this
+# folder and ignore HF_HOME, so the prefetch must write to exactly the same place.
+CACHE_DIR = os.path.expanduser("~/.cache/huggingface/hub")
 
 MODELS = [
     ("Qwen/Qwen2.5-Coder-3B-Instruct-GGUF", "qwen2.5-coder-3b-instruct-q4_k_m.gguf"),
@@ -30,10 +35,10 @@ def main() -> int:
         try:
             # Already-cached files are reused, so re-runs download nothing.
             try:
-                path = hf_hub_download(repo_id=repo, filename=name, local_files_only=True)
+                path = hf_hub_download(repo_id=repo, filename=name, cache_dir=CACHE_DIR, local_files_only=True)
                 print(f"skip {repo}/{name} (already downloaded) -> {path}")
             except Exception:
-                path = hf_hub_download(repo_id=repo, filename=name)
+                path = hf_hub_download(repo_id=repo, filename=name, cache_dir=CACHE_DIR)
                 print(f"ok   {repo}/{name} -> {path}")
         except Exception as exc:  # network, auth, rename
             failed += 1
