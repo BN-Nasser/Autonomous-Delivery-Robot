@@ -316,6 +316,17 @@ cd ws
 | `--no-bashrc` | Leave `~/.bashrc` alone |
 | `--remove-bashrc` | Remove the block the installer added |
 
+**What actually uses the GPU.** The CUDA Toolkit is needed only to compile two parts of the chatbot, and only on a machine with an NVIDIA GPU:
+
+| Part | Uses CUDA? |
+| :--- | :--- |
+| `llama_cpp_vendor` (the language model, set to offload 33 layers) | Yes, when built with CUDA |
+| `whisper_cpp_vendor` (speech to text) | Yes, when built with CUDA |
+| Piper voice, `yolo_like_detector` (ONNX Runtime CPU package), dashboard, mobile bridge, navigation | No, CPU only |
+| Coqui XTTS voice (optional, `--with-xtts`) | Brings its own torch, no system toolkit needed |
+
+Nothing else in the project needs the toolkit. With no NVIDIA GPU, everything runs on the CPU and no toolkit is installed. If the driver or toolkit is already there, the installer prints that and skips it, and it never installs or changes the NVIDIA driver. At the end it reports which mode the chatbot was built in and which device it will use.
+
 To force the GPU mode either way, set `DELIVERYBOT_CUDA`, for example `DELIVERYBOT_CUDA=OFF ./install.sh` to build for CPU on a machine that has a GPU. The CUDA Toolkit install adds only the toolkit and never touches your NVIDIA driver, which you need to have installed yourself.
 
 ### Running the dashboard alone

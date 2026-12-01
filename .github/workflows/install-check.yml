@@ -52,6 +52,10 @@ jobs:
         run: |
           ./install.sh --skip-models | tee /tmp/second.log
           grep -q "already installed" /tmp/second.log
+          grep -q "ROS 2 Humble already installed" /tmp/second.log
+          grep -q "conda environment 'delivery-bot' already exists" /tmp/second.log
+          grep -q "no NVIDIA GPU found: building the chatbot for CPU" /tmp/second.log
+          ! grep -qE "Installing ROS 2 Humble|Installing Miniconda|Installing the CUDA Toolkit|conda create" /tmp/second.log
           test "$(grep -c '>>> delivery-bot >>>' ~/.bashrc)" = 1
           ./install.sh --remove-bashrc
           test "$(grep -c 'delivery-bot' ~/.bashrc)" = 0
@@ -118,8 +122,16 @@ jobs:
           apt-get update
           DELIVERYBOT_CUDA=ON DELIVERYBOT_CUDA_ARCHS=75 ./install.sh --skip-models --no-bashrc 2>&1 | tee /tmp/cuda.log
           grep -q "CUDA support = ON" /tmp/cuda.log || grep -q "CUDA=ON" /tmp/cuda.log
-      - name: The CUDA library was built
-        run: find install build -name 'libggml-cuda*' -o -name 'libllama_ggml_cuda*' | head
+      - name: CUDA libraries were built and the install says so
+        run: |
+          grep -q "chatbot mode: GPU" /tmp/cuda.log
+          test -n "$(find install -name 'libllama_ggml_cuda*' -o -name 'libwhisper_ggml_cuda*' -o -name 'libggml-cuda*')"
+          find install -name '*ggml*cuda*' | head
+      - name: A second run finds the toolkit and installs nothing
+        run: |
+          DELIVERYBOT_CUDA=ON ./install.sh --skip-models --no-bashrc --no-build 2>&1 | tee /tmp/cuda2.log
+          grep -q "CUDA Toolkit already installed" /tmp/cuda2.log
+          ! grep -q "Installing the CUDA Toolkit" /tmp/cuda2.log
 
   docker:
     needs: scripts-and-python
