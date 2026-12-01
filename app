@@ -2,7 +2,7 @@
 
 # ---------- Kill stale rosbridge port FIRST ----------
 echo "⚙️  Killing any process on port 9090..."
-sudo fuser -k 9090/tcp 2>/dev/null || true
+{ fuser -k 9090/tcp || sudo -n fuser -k 9090/tcp; } 2>/dev/null || true
 sleep 0.5
 
 set -e  # don't use -u to avoid ROS env var issues
@@ -139,9 +139,9 @@ if [[ -f "${DASHBOARD_SCRIPT}" ]]; then
   else
     echo "  -> Starting Streamlit Dashboard on port ${DASHBOARD_PORT}..."
     
-    # Auto-install dependencies for friends/users who might miss them
-    if [[ -f "${WS_ROOT}/src/App/order_logger/dashboard/requirements.txt" ]]; then
-        pip3 install -r "${WS_ROOT}/src/App/order_logger/dashboard/requirements.txt" >/dev/null 2>&1 || echo "  ⚠️  Auto-install of dashboard requirements failed (might need sudo or venv)"
+    # Dependencies come from ./install.sh (requirements.txt); nothing is installed here.
+    if ! python3 -c "import streamlit" >/dev/null 2>&1; then
+      echo "  !! streamlit is not installed. Run ./install.sh first."
     fi
 
     nohup python3 -m streamlit run "${DASHBOARD_SCRIPT}" \

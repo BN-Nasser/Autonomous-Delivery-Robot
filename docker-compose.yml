@@ -1,0 +1,45 @@
+# Run the whole project through Docker:
+#   docker compose --profile setup run --rm models   # once: download chatbot models
+#   docker compose up --build app chat               # bridge + dashboard + chatbot
+# Host networking is used so ROS 2 discovery, the Android app (ws://<host>:9090)
+# and the dashboard (http://<host>:8502) work without port mapping.
+# Linux only (network_mode: host).
+x-robot: &robot
+  build: .
+  image: delivery-bot:latest
+  network_mode: host
+  restart: unless-stopped
+  environment:
+    ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+    ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+    HF_HOME: /models
+  volumes:
+    - models:/models
+    - ros-logs:/root/.ros
+
+services:
+  models:
+    <<: *robot
+    profiles: ["setup"]
+    restart: "no"
+    command: ["python3", "scripts/prefetch_models.py"]
+
+  app:
+    <<: *robot
+    command: ["./app"]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8502/_stcore/health', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+
+  chat:
+    <<: *robot
+    command: ["./chat"]
+    depends_on:
+      - app
+
+volumes:
+  models:
+  ros-logs:
