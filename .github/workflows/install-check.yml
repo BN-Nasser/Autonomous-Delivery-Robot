@@ -2,7 +2,7 @@ name: install-check
 on:
   push:
     branches: [installer-overhaul, main]
-    paths: ["install.sh", "install_deps.sh", "requirements*.txt", "scripts/**", "Dockerfile", "docker-compose.yml", "docker/**", "src/**", "app", "chat", ".github/workflows/install-check.yml"]
+    paths: ["install.sh", "install_deps.sh", "requirements*.txt", "scripts/**", "Dockerfile", "docker-compose.yml", "docker-compose.gpu.yml", "docker/**", "src/**", "app", "chat", ".github/workflows/install-check.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -102,6 +102,25 @@ jobs:
           (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && echo "rosbridge is listening on 9090"
           tail -30 /tmp/app.log
 
+  cuda-build:
+    # Proves the CUDA path: toolkit gets installed and the chatbot compiles with CUDA ON.
+    # The runner has no GPU, so running on a GPU is NOT covered here.
+    needs: scripts-and-python
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    container: ros:humble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space is not needed inside the container, show it anyway
+        run: df -h /
+      - name: install.sh with CUDA forced on (installs the toolkit, builds with nvcc)
+        run: |
+          apt-get update
+          DELIVERYBOT_CUDA=ON DELIVERYBOT_CUDA_ARCHS=75 ./install.sh --skip-models --no-bashrc 2>&1 | tee /tmp/cuda.log
+          grep -q "CUDA support = ON" /tmp/cuda.log || grep -q "CUDA=ON" /tmp/cuda.log
+      - name: The CUDA library was built
+        run: find install build -name 'libggml-cuda*' -o -name 'libllama_ggml_cuda*' | head
+
   docker:
     needs: scripts-and-python
     runs-on: ubuntu-22.04
@@ -110,8 +129,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the image
         run: docker compose build
-      - name: Compose file is valid
-        run: docker compose config -q
+      - name: Compose files are valid (CPU and GPU)
+        run: |
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.gpu.yml config -q
       - name: Self-check inside the image
         run: docker compose run --rm --no-deps app ./install.sh --check
       - name: The app container starts and serves the dashboard

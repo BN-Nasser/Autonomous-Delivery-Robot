@@ -1,6 +1,8 @@
 # Autonomous Delivery Robot: one image for the app bridge, dashboard and chatbot.
 FROM ros:humble
 
+# GPU image: docker compose -f docker-compose.yml -f docker-compose.gpu.yml build
+ARG DELIVERYBOT_CUDA=auto
 ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
     PIP_ROOT_USER_ACTION=ignore
@@ -11,7 +13,7 @@ COPY install.sh install_deps.sh requirements.txt requirements-xtts.txt ./
 COPY scripts ./scripts
 COPY src ./src
 RUN apt-get update \
- && ./install.sh --no-build --skip-models --no-bashrc \
+ && DELIVERYBOT_CUDA=${DELIVERYBOT_CUDA} ./install.sh --no-build --skip-models --no-bashrc \
  && rm -rf /var/lib/apt/lists/*
 
 # Layer 2: build the ROS workspace.
