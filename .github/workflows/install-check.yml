@@ -47,14 +47,17 @@ jobs:
       - name: Install (ROS already present, so that step is skipped), build, self-check
         run: |
           apt-get update
-          ./install.sh --skip-models
+          ./install.sh --skip-models 2>&1 | tee /tmp/first.log
+      - name: Steps ran once and in the right order
+        run: python3 scripts/check_install_log.py /tmp/first.log
       - name: Second run changes nothing and keeps one ~/.bashrc block
         run: |
-          ./install.sh --skip-models | tee /tmp/second.log
+          ./install.sh --skip-models 2>&1 | tee /tmp/second.log
           grep -q "already installed" /tmp/second.log
           grep -q "ROS 2 Humble already installed" /tmp/second.log
           grep -q "conda environment 'delivery-bot' already exists" /tmp/second.log
           grep -q "no NVIDIA GPU found: building the chatbot for CPU" /tmp/second.log
+          ! grep -qE "^(Get:[0-9]+|Downloading |Collecting )" /tmp/second.log
           ! grep -qE "Installing ROS 2 Humble|Installing Miniconda|Installing the CUDA Toolkit|conda create" /tmp/second.log
           test "$(grep -c '>>> delivery-bot >>>' ~/.bashrc)" = 1
           ./install.sh --remove-bashrc
@@ -105,6 +108,56 @@ jobs:
           curl -fsS http://127.0.0.1:8502/_stcore/health
           (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && echo "rosbridge is listening on 9090"
           tail -30 /tmp/app.log
+
+  models-reuse:
+    # Downloads the real model files once with the prefetch script, then runs the same
+    # C++ downloader the chatbot nodes use and checks it reuses them without downloading.
+    needs: scripts-and-python
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prefetch the models (first and only download)
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q huggingface_hub
+          /tmp/v/bin/python scripts/prefetch_models.py | tee /tmp/pre1.log
+          ! grep -q '^skip' /tmp/pre1.log
+          find ~/.cache/huggingface/hub -path '*blobs*' -type f -printf '%i %s %T@ %p\n' | sort > /tmp/blobs_before.txt
+          cat /tmp/blobs_before.txt
+      - name: Prefetch again downloads nothing
+        run: |
+          /tmp/v/bin/python scripts/prefetch_models.py | tee /tmp/pre2.log
+          test "$(grep -c '^skip' /tmp/pre2.log)" = 4
+      - name: The C++ downloader (llama_ros, whisper_ros, piper_ros) reuses the files
+        run: |
+          sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
+          git clone --depth 1 --branch 1.1.3 https://github.com/agonzc34/huggingface-hub-cpp /tmp/hfhub
+          cat > /tmp/t.cpp <<'CPP'
+          #include "huggingface_hub.h"
+          #include <iostream>
+          int main() {
+            const char *files[][2] = {
+              {"Qwen/Qwen2.5-Coder-3B-Instruct-GGUF", "qwen2.5-coder-3b-instruct-q4_k_m.gguf"},
+              {"ggerganov/whisper.cpp", "ggml-small.bin"},
+              {"rhasspy/piper-voices", "en/en_US/lessac/medium/en_US-lessac-medium.onnx"},
+              {"rhasspy/piper-voices", "en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"}};
+            int bad = 0;
+            for (auto &f : files) {
+              auto r = huggingface_hub::hf_hub_download_with_shards(f[0], f[1]);
+              std::cout << (r.success ? "OK " : "FAIL ") << r.path << std::endl;
+              if (!r.success) bad = 1;
+            }
+            return bad;
+          }
+          CPP
+          g++ -std=c++17 -O1 /tmp/t.cpp /tmp/hfhub/src/huggingface_hub.cpp -I/tmp/hfhub/include -lcurl -o /tmp/t
+          start=$(date +%s)
+          /tmp/t 2>&1 | tee /tmp/cpp.log
+          echo "took $(( $(date +%s) - start ))s"
+          ! grep -qiE "resuming|downloading [0-9]|%" /tmp/cpp.log
+          grep -c "Using cached file" /tmp/cpp.log || true
+          find ~/.cache/huggingface/hub -path '*blobs*' -type f -printf '%i %s %T@ %p\n' | sort > /tmp/blobs_after.txt
+          diff /tmp/blobs_before.txt /tmp/blobs_after.txt && echo "no blob was touched, nothing was downloaded again"
 
   cuda-build:
     # Proves the CUDA path: toolkit gets installed and the chatbot compiles with CUDA ON.

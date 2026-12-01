@@ -12,9 +12,8 @@ x-robot: &robot
   environment:
     ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
     ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
-    HF_HOME: /models
   volumes:
-    - models:/models
+    - models:/root/.cache/huggingface
     - ros-logs:/root/.ros
 
 services:
