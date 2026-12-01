@@ -29,8 +29,12 @@ def main() -> int:
     for repo, name in MODELS:
         try:
             # Already-cached files are reused, so re-runs download nothing.
-            path = hf_hub_download(repo_id=repo, filename=name)
-            print(f"ok   {repo}/{name} -> {path}")
+            try:
+                path = hf_hub_download(repo_id=repo, filename=name, local_files_only=True)
+                print(f"skip {repo}/{name} (already downloaded) -> {path}")
+            except Exception:
+                path = hf_hub_download(repo_id=repo, filename=name)
+                print(f"ok   {repo}/{name} -> {path}")
         except Exception as exc:  # network, auth, rename
             failed += 1
             print(f"FAIL {repo}/{name}: {exc}", file=sys.stderr)

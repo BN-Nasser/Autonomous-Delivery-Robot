@@ -8,10 +8,32 @@ endif()
 include(FetchContent)
 find_package(ament_cmake REQUIRED)
 
+# ONNX Runtime 1.14.1 for piper-phonemize. The GitHub release download it would
+# do by itself is gone, so fetch the same version from NuGet (fetch_onnxruntime.py).
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+  set(PIPER_ONNX_ARCH "x64")
+elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+  set(PIPER_ONNX_ARCH "aarch64")
+else()
+  message(FATAL_ERROR "Unsupported architecture: ${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+set(PIPER_ONNX_DIR "${CMAKE_BINARY_DIR}/piper_onnxruntime")
+if(NOT EXISTS "${PIPER_ONNX_DIR}/lib/libonnxruntime.so")
+  execute_process(
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/fetch_onnxruntime.py 1.14.1 ${PIPER_ONNX_ARCH} cpu ${PIPER_ONNX_DIR}
+    RESULT_VARIABLE ONNX_FETCH_RESULT
+  )
+  if(NOT ONNX_FETCH_RESULT EQUAL 0)
+    message(FATAL_ERROR "Could not fetch ONNX Runtime for Piper")
+  endif()
+endif()
+
 FetchContent_Declare(
   piper
   GIT_REPOSITORY https://github.com/rhasspy/piper.git
   GIT_TAG 2023.11.14-2
+  PATCH_COMMAND ${CMAKE_COMMAND} -DONNX_DIR=${PIPER_ONNX_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/patch_piper.cmake
 )
 FetchContent_MakeAvailable(piper)
 

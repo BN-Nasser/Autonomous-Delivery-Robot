@@ -8,6 +8,12 @@ endif()
 include(FetchContent)
 find_package(ament_cmake REQUIRED)
 
+# Build whisper.cpp with CUDA when install.sh found an NVIDIA GPU (-DDELIVERYBOT_CUDA=ON).
+if(DELIVERYBOT_CUDA)
+  set(GGML_CUDA ON CACHE BOOL "Enable CUDA support" FORCE)
+endif()
+message(STATUS "whisper_cpp_vendor: CUDA support = ${GGML_CUDA}")
+
 FetchContent_Declare(
   whisper
   GIT_REPOSITORY https://github.com/ggerganov/whisper.cpp.git

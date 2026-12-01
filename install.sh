@@ -168,7 +168,17 @@ setup_cuda() {
       if has_nvidia_gpu; then CUDA_MODE=ON; ok "NVIDIA GPU found: building the chatbot with CUDA"
       else CUDA_MODE=OFF; ok "no NVIDIA GPU found: building the chatbot for CPU"; fi ;;
   esac
-  if [ "$CUDA_MODE" = ON ] && ! have_nvcc; then install_cuda_toolkit; fi
+  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    ok "NVIDIA driver already installed ($(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n1)), not touching it"
+  fi
+  if [ "$CUDA_MODE" = ON ]; then
+    if have_nvcc; then
+      NVCC="$(command -v nvcc || echo /usr/local/cuda/bin/nvcc)"
+      ok "CUDA Toolkit already installed ($("$NVCC" --version | sed -n 's/.*release \([0-9.]*\).*/\1/p')), skipping the toolkit install"
+    else
+      install_cuda_toolkit
+    fi
+  fi
   if [ "$CUDA_MODE" = ON ] && ! have_nvcc; then die "CUDA was requested but nvcc is still missing"; fi
   grep -v '^DB_CUDA=' "$ENV_FILE" > "$ENV_FILE.tmp" || true
   printf 'DB_CUDA=%s\n' "$CUDA_MODE" >> "$ENV_FILE.tmp"
@@ -253,6 +263,30 @@ if bad:
 print("  [ok] Python modules import from the conda environment, rclpy works with it")
 PY
   if [ -f install/setup.bash ]; then ok "workspace built (install/setup.bash)"; else warn "workspace not built yet"; fi
+  cuda_report
+}
+
+# Says whether the chatbot libraries were built with CUDA and could see a GPU.
+cuda_report() {
+  local mode="OFF" libs missing=0 f
+  # shellcheck disable=SC1090
+  [ -f "$ENV_FILE" ] && . "$ENV_FILE"
+  mode="${DB_CUDA:-OFF}"
+  if [ "$mode" != ON ]; then ok "chatbot mode: CPU (no CUDA build)"; return 0; fi
+  libs="$(find install -name 'libllama_ggml_cuda*' -o -name 'libwhisper_ggml_cuda*' -o -name 'libggml-cuda*' 2>/dev/null)"
+  if [ -z "$libs" ]; then
+    if [ -d install ]; then warn "CUDA mode is on but no CUDA libraries were built into install/"; fi
+    return 0
+  fi
+  for f in $libs; do
+    if ldd "$f" 2>/dev/null | grep -q 'not found'; then warn "$f has unresolved libraries"; missing=1; fi
+  done
+  [ "$missing" -eq 0 ] && ok "chatbot mode: GPU. CUDA libraries built: $(printf '%s\n' $libs | xargs -n1 basename | sort -u | tr '\n' ' ')"
+  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    ok "device the chatbot will use: $(nvidia-smi -L | head -n1)"
+  else
+    warn "no NVIDIA device visible right now, so GPU use at runtime is not verified"
+  fi
 }
 
 build_workspace() {
@@ -320,7 +354,9 @@ say "Python packages (conda environment '$ENV_NAME', Python 3.10)"
 if ! find_conda; then install_miniconda; else ok "conda found at $CONDA_BASE"; fi
 use_env_dir
 CONDA="$CONDA_BASE/bin/conda"
-if [ ! -x "$VPY" ]; then
+if [ -x "$VPY" ]; then
+  ok "conda environment '$ENV_NAME' already exists, reusing it"
+else
   # conda-forge only (no Anaconda terms prompt); python 3.10 matches ROS Humble.
   "$CONDA" create -y -n "$ENV_NAME" --override-channels -c conda-forge python=3.10 pip
 fi
