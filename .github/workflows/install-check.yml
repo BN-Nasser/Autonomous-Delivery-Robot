@@ -157,8 +157,8 @@ jobs:
           exit $rc
       - name: Clean shutdown
         run: |
-          # Same signal a Ctrl+C sends to the two launch commands.
-          pkill -INT -f 'ros2 launch' || true
+          # ros2 launch shuts everything down on SIGTERM (a backgrounded job in CI ignores SIGINT, a terminal Ctrl+C does not).
+          pkill -TERM -f 'ros2 launch' || true
           for i in $(seq 1 12); do pgrep -f 'ros2 launch|llama_node|whisper_server_node|piper_node|rosbridge_websocket' >/dev/null || break; sleep 5; done
           pkill -f streamlit || true   # the dashboard is started in the background by ./app, as designed
           if pgrep -fa 'ros2 launch|llama_node|whisper_server_node|piper_node|rosbridge_websocket'; then echo "processes left after shutdown"; exit 1; fi
