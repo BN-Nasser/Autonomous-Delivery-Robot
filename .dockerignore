@@ -6,3 +6,4 @@ log
 mission_proof
 mobile/**/build
 docs/assets
+.venv
