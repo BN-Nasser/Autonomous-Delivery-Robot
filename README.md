@@ -252,6 +252,13 @@ docker compose down
 
 Gazebo and RViz need a screen, so they are not in the container. Use the second path for those.
 
+**Using an NVIDIA GPU with Docker.** The default image runs the chatbot on the CPU. For a GPU you need the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host. Then use the GPU file in place of the plain commands:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile setup run --rm models
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build app chat
+```
+
 ### Install without Docker
 
 This path needs **Ubuntu 22.04**. The project is built on ROS 2 Humble, and Humble only supports Ubuntu 22.04, so other versions of Ubuntu will not work. The installer stops with a clear message if it finds anything else.
@@ -268,10 +275,11 @@ That is the whole setup. In order, the script:
 2. Installs ROS 2 Humble from the official ROS apt repository, unless `/opt/ros/humble` is already there (then it moves on).
 3. Installs the system packages and ROS dependencies (`rosdep`).
 4. Installs Miniconda if you do not have conda (an existing conda is reused), then creates a conda environment called `delivery-bot` with Python 3.10, the same version ROS 2 Humble uses. Every Python package goes into that environment. Nothing goes into your system Python or `~/.local`, and anything already installed there is ignored, so old or conflicting versions cannot break the project. Your own conda settings are not changed.
-5. Installs the ONNX Runtime headers the chatbot's voice needs.
-6. Downloads the chatbot models (Qwen2.5-Coder-3B ~2.1 GB, Whisper small ~0.5 GB, Piper voice ~63 MB) into the Hugging Face cache.
-7. Builds the workspace with `colcon`.
-8. Adds a short block to `~/.bashrc` (see below) and runs a self-check.
+5. Looks for an NVIDIA GPU. If there is one, it installs the CUDA Toolkit when missing and builds the chatbot with CUDA, so it runs on the GPU. With no NVIDIA GPU it builds for the CPU. It prints which mode it picked.
+6. Installs the ONNX Runtime headers the chatbot's voice needs.
+7. Downloads the chatbot models (Qwen2.5-Coder-3B ~2.1 GB, Whisper small ~0.5 GB, Piper voice ~63 MB) into the Hugging Face cache.
+8. Builds the workspace with `colcon`.
+9. Adds a short block to `~/.bashrc` (see below) and runs a self-check.
 
 You will be asked for your `sudo` password. Run it again any time: finished steps are skipped, and a changed `requirements.txt` is picked up.
 
@@ -307,6 +315,8 @@ cd ws
 | `--build-only` | Only run `colcon build` |
 | `--no-bashrc` | Leave `~/.bashrc` alone |
 | `--remove-bashrc` | Remove the block the installer added |
+
+To force the GPU mode either way, set `DELIVERYBOT_CUDA`, for example `DELIVERYBOT_CUDA=OFF ./install.sh` to build for CPU on a machine that has a GPU. The CUDA Toolkit install adds only the toolkit and never touches your NVIDIA driver, which you need to have installed yourself.
 
 ### Running the dashboard alone
 

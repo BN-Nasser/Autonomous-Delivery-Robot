@@ -14,3 +14,8 @@ else
   echo "No conda environment for this project. Run ./install.sh first." >&2
   return 1
 fi
+# CUDA runtime for the GPU build of the chatbot (only when the toolkit is installed).
+if [ -d /usr/local/cuda/bin ]; then
+  export PATH="/usr/local/cuda/bin:$PATH"
+  export LD_LIBRARY_PATH="/usr/local/cuda/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi

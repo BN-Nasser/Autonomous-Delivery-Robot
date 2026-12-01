@@ -12,6 +12,10 @@
 #   ./install.sh --remove-bashrc remove the block this script added to ~/.bashrc
 #   ./install.sh --force-os      skip the Ubuntu 22.04 check (unsupported)
 #
+# GPU: with an NVIDIA GPU the chatbot is built with CUDA (the CUDA Toolkit is
+# installed if missing). Without one it is built for CPU. Override with
+# DELIVERYBOT_CUDA=ON or DELIVERYBOT_CUDA=OFF ./install.sh
+#
 # Python packages go into a private conda environment named "delivery-bot"
 # (Python 3.10, the same minor version as ROS Humble). Miniconda is installed if
 # conda is missing. Nothing is installed into the system or user site-packages.
@@ -33,7 +37,7 @@ for arg in "$@"; do
     --no-bashrc) DO_BASHRC=0 ;;
     --remove-bashrc) REMOVE_BASHRC=1 ;;
     --force-os) FORCE_OS=1 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -120,6 +124,56 @@ fi
 stamp_ok()  { [ -f "$STAMP_DIR/$1" ] && [ "$(cat "$STAMP_DIR/$1")" = "$2" ]; }
 stamp_set() { printf '%s' "$2" > "$STAMP_DIR/$1"; }
 hash_of()   { cat "$@" | sha256sum | cut -d' ' -f1; }
+
+# ---------------------------------------------------------------- GPU / CUDA
+has_nvidia_gpu() {
+  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L 2>/dev/null | grep -q '^GPU'; then return 0; fi
+  if command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -qi 'nvidia'; then return 0; fi
+  return 1
+}
+have_nvcc() { command -v nvcc >/dev/null 2>&1 || [ -x /usr/local/cuda/bin/nvcc ]; }
+
+install_cuda_toolkit() {
+  say "Installing the CUDA Toolkit (NVIDIA GPU found, nvcc missing)"
+  local arch rel ver pkg tmp
+  case "$(uname -m)" in x86_64) arch=x86_64 ;; aarch64) arch=sbsa ;; *) die "unsupported architecture for the CUDA Toolkit" ;; esac
+  tmp="$(mktemp -d)"
+  curl -fsSL "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/$arch/cuda-keyring_1.1-1_all.deb" -o "$tmp/keyring.deb" \
+    || die "could not download the NVIDIA apt keyring. Install the CUDA Toolkit yourself, or run with DELIVERYBOT_CUDA=OFF."
+  $SUDO dpkg -i "$tmp/keyring.deb"
+  rm -rf "$tmp"
+  $SUDO apt-get update
+  # Prefer the toolkit that matches the driver's CUDA version, else a known recent 12.x.
+  ver=""
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    ver="$(nvidia-smi 2>/dev/null | sed -n 's/.*CUDA Version: \([0-9]*\)\.\([0-9]*\).*/\1-\2/p' | head -n1)"
+  fi
+  for rel in $ver 12-6 12-4; do
+    pkg="cuda-toolkit-$rel"
+    if apt-cache show "$pkg" >/dev/null 2>&1; then
+      ok "installing $pkg (the toolkit only, your driver is not touched)"
+      $SUDO apt-get install -y --no-install-recommends "$pkg"
+      return 0
+    fi
+  done
+  die "no suitable cuda-toolkit package found. Install it yourself, or run with DELIVERYBOT_CUDA=OFF."
+}
+
+setup_cuda() {
+  say "GPU support"
+  case "${DELIVERYBOT_CUDA:-auto}" in
+    ON|on|1)  CUDA_MODE=ON;  ok "CUDA build forced on (DELIVERYBOT_CUDA=ON)" ;;
+    OFF|off|0) CUDA_MODE=OFF; ok "CPU build forced (DELIVERYBOT_CUDA=OFF)" ;;
+    *)
+      if has_nvidia_gpu; then CUDA_MODE=ON; ok "NVIDIA GPU found: building the chatbot with CUDA"
+      else CUDA_MODE=OFF; ok "no NVIDIA GPU found: building the chatbot for CPU"; fi ;;
+  esac
+  if [ "$CUDA_MODE" = ON ] && ! have_nvcc; then install_cuda_toolkit; fi
+  if [ "$CUDA_MODE" = ON ] && ! have_nvcc; then die "CUDA was requested but nvcc is still missing"; fi
+  grep -v '^DB_CUDA=' "$ENV_FILE" > "$ENV_FILE.tmp" || true
+  printf 'DB_CUDA=%s\n' "$CUDA_MODE" >> "$ENV_FILE.tmp"
+  mv "$ENV_FILE.tmp" "$ENV_FILE"
+}
 
 # ---------------------------------------------------------------- checks
 check_system() {
@@ -210,7 +264,13 @@ build_workspace() {
   set -u
   # Python from the conda env comes first, so nodes get its interpreter and packages.
   export PATH="$ENV_DIR/bin:$PATH" CONDA_PREFIX="$ENV_DIR"
-  colcon build --symlink-install
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  cuda_args=(-DDELIVERYBOT_CUDA="${DB_CUDA:-OFF}")
+  [ -n "${DELIVERYBOT_CUDA_ARCHS:-}" ] && cuda_args+=(-DCMAKE_CUDA_ARCHITECTURES="$DELIVERYBOT_CUDA_ARCHS")
+  [ -d /usr/local/cuda/bin ] && export PATH="/usr/local/cuda/bin:$PATH"
+  say "chatbot build mode: CUDA=${DB_CUDA:-OFF}"
+  colcon build --symlink-install --cmake-args "${cuda_args[@]}"
   ok "built"
 }
 
@@ -225,7 +285,7 @@ check_system
 
 # ---------------------------------------------------------------- apt (once)
 say "System packages (apt, one pass)"
-APT_PKGS="wget curl git build-essential cmake python3-pip python3-venv python3-rosdep python3-colcon-common-extensions libcurl4-openssl-dev libzbar0 libportaudio2 portaudio19-dev libsdl2-mixer-2.0-0"
+APT_PKGS="wget curl git build-essential cmake python3-pip python3-venv python3-rosdep python3-colcon-common-extensions libcurl4-openssl-dev pciutils libzbar0 libportaudio2 portaudio19-dev libsdl2-mixer-2.0-0"
 APT_HASH="$(printf '%s' "$APT_PKGS" | sha256sum | cut -d' ' -f1)"
 if stamp_ok apt "$APT_HASH"; then
   ok "already installed"
@@ -281,6 +341,8 @@ else
   touch "$ENV_DIR/.deps-ok"
   stamp_set pip "$PY_HASH"
 fi
+
+setup_cuda
 
 # ---------------------------------------------------------------- ONNX Runtime (headers for Piper)
 say "ONNX Runtime C++ headers (needed to build Piper)"
