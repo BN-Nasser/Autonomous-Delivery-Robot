@@ -2,8 +2,12 @@ name: install-check
 on:
   push:
     branches: [installer-overhaul, main]
-    paths: ["install.sh", "install_deps.sh", "requirements*.txt", "scripts/**", "Dockerfile", "docker-compose.yml", "docker/**", "app", "chat", ".github/workflows/install-check.yml"]
+    paths: ["install.sh", "install_deps.sh", "requirements*.txt", "scripts/**", "Dockerfile", "docker-compose.yml", "docker/**", "src/**", "app", "chat", ".github/workflows/install-check.yml"]
   workflow_dispatch:
+
+concurrency:
+  group: install-check-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   scripts-and-python:
