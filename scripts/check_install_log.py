@@ -16,6 +16,7 @@ ORDER = [
     ("ONNX Runtime C++ headers", True),
     ("Chatbot models", False),
     ("Skipping model download", False),
+    ("Workspace link", True),
     ("Building the ROS workspace", True),
     ("Shell setup", True),
     ("Self-check", True),

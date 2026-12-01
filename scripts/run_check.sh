@@ -36,7 +36,7 @@ logs_have()  { cat "$APP_LOG" "$CHAT_LOG" 2>/dev/null | grep -qiE "$1"; }
 
 wait_for "dashboard answers on 8502" curl -fsS http://127.0.0.1:8502/_stcore/health
 wait_for "rosbridge listens on 9090" bash -c "(ss -ltn || netstat -ltn) 2>/dev/null | grep -q ':9090 '"
-for n in rosbridge_websocket web_video_server app_goal_gateway order_logger_node chat_bot_node; do
+for n in rosbridge_websocket web_video_server app_goal_gateway order_logger_node yasmin_viewer; do
   wait_for "node /$n is up" has_node "/${n}\$"
 done
 wait_for "a llama node is up"   has_node "llama"
@@ -50,14 +50,17 @@ echo "---- ros2 topic list";  ros2 topic list 2>&1
 has_topic "^/rosout\$" && pass "/rosout exists" || fail "/rosout missing"
 has_topic "llama|whisper|piper|chat" && pass "chatbot topics exist" || fail "no chatbot topics"
 
-# Models: give the nodes time to load, then look for their own log lines.
-for pat in "llama" "whisper" "piper"; do
-  while ! logs_have "${pat}.*(model|loaded|ready|started|server)" && [ $(( $(date +%s) - START )) -lt "$WAIT" ]; do sleep 5; done
-  logs_have "${pat}.*(model|loaded|ready|started|server)" && pass "$pat reported its model in the log" || fail "$pat never reported a model in the log"
-done
+# Models: these nodes load their model while configuring, so "active" means the model is loaded.
+is_active() { ros2 lifecycle get "$1" 2>/dev/null | grep -qi '^active'; }
+wait_for "llama node is active (Qwen model loaded)"      is_active /llama/llama_node
+wait_for "whisper node is active (Whisper model loaded)" is_active /whisper/whisper_node
+wait_for "piper node is active (voice model loaded)"     is_active /piper_node
+wait_for "llama logged Activated"                        logs_have '\[llama_node\] Activated'
+wait_for "chatbot state machine reached LISTENING"       logs_have "GREETING.*succeeded.*LISTENING"
 
 # Errors in the logs. Known-harmless lines can be added to the allow list below.
-ALLOW='NO_SUCH_THING_YET'
+# No sound card, microphone or camera on a CI machine: those lines are expected there.
+ALLOW='ALSA|paplay|Audio init failed|Couldn.t open audio device'
 errs=$(cat "$APP_LOG" "$CHAT_LOG" 2>/dev/null | grep -iE 'traceback|\[ERROR\]|fatal|segmentation|process has died|exception' | grep -vE "$ALLOW" | head -40)
 if [ -n "$errs" ]; then echo "$errs"; fail "errors found in logs"; else pass "no errors in the app/chat logs"; fi
 exit $bad
