@@ -52,7 +52,8 @@ README are new. Besides those, these existing files were touched, and why:
 | File | Change | Behavior difference |
 | --- | --- | --- |
 | `app` | Loads the private conda environment; the dashboard now starts before `ros2 launch` (it used to start after it, which only happens when the launch exits); no more `pip install` at startup; `sudo` is optional when freeing port 9090 | Same nodes and ports. The dashboard is up while the stack runs. |
-| `chat` | Loads the private conda environment | None |
+| `chat` | Loads the private conda environment; the chatbot launch now gets Ctrl+C (background jobs in a script ignore it, which left the chatbot and the model running after you stopped `./chat`) | Stopping `./chat` really stops the chatbot |
+| `~/ws` | `install.sh` links `~/ws` to your clone if `~/ws` does not exist (the project reads files from `~/ws/src/App/...`) | Works wherever you cloned it |
 | `install_deps.sh` | Now just calls `install.sh` | Old script no longer installs things by itself |
 | `requirements.txt` | Pinned to the versions llama_ros needs; `torch` and `TTS` moved to `requirements-xtts.txt` (`./install.sh --with-xtts`) | Coqui XTTS voice is optional now, Piper is the default voice |
 | `llama_cpp_vendor/CMakeLists.txt` | CUDA was forced on; now on when the CUDA Toolkit is found (or `-DDELIVERYBOT_CUDA=ON`), off otherwise | Same on a GPU machine, builds on a CPU machine |

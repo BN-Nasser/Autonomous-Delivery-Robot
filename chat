@@ -46,8 +46,11 @@ export CYCLONEDDS_URI="file://${WS_ROOT}/src/andino/andino_bringup/config/cyclon
 echo "Using ROS_DOMAIN_ID=${ROS_DOMAIN_ID}"
 
 # ---------- Launch Chatbot ----------
+# A script's background jobs start with Ctrl+C ignored, so without this the chatbot (and the
+# language model in memory) would keep running after you stop ./chat. This makes Ctrl+C reach it.
+with_ctrl_c() { python3 -c 'import os,signal,sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' "$@"; }
 echo "==> Launching chatbot_ros/chatbot.launch.py"
-ros2 launch chatbot_ros chatbot.launch.py &
+with_ctrl_c ros2 launch chatbot_ros chatbot.launch.py &
 CHATBOT_PID=$!
 
 # Wait for Llama to initialize (check /llama action server)
@@ -60,7 +63,7 @@ if pgrep -f "chat_bridge.py" > /dev/null; then
     BRIDGE_PID=$(pgrep -f "chat_bridge.py" | head -n 1)
 else
     echo "==> Starting Chat Bridge (chat_bridge.py)"
-    ros2 run deliverybot_bringup chat_bridge.py &
+    with_ctrl_c ros2 run deliverybot_bringup chat_bridge.py &
     BRIDGE_PID=$!
 fi
 
