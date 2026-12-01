@@ -428,6 +428,21 @@ else
   say "Skipping model download (first ./chat start will fetch them)"
 fi
 
+# ---------------------------------------------------------------- ~/ws link
+# The project's launch files and nodes look for its files under ~/ws (for example
+# ~/ws/src/App/order_logger/dashboard). A link keeps that working wherever you cloned it.
+say "Workspace link (~/ws)"
+if [ -e "$HOME/ws" ] || [ -L "$HOME/ws" ]; then
+  if [ "$(cd "$HOME/ws" 2>/dev/null && pwd -P)" = "$ROOT" ]; then
+    ok "~/ws already points to $ROOT"
+  else
+    warn "~/ws already exists and is not this folder; leaving it alone. The project reads some files from ~/ws/src/App, so either clone into ~/ws or move it away."
+  fi
+else
+  ln -s "$ROOT" "$HOME/ws"
+  ok "created the link ~/ws -> $ROOT (remove it with: rm ~/ws)"
+fi
+
 # ---------------------------------------------------------------- build
 if [ "$DO_BUILD" -eq 1 ]; then
   build_workspace
