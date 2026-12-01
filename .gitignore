@@ -40,4 +40,4 @@ generated_qr/
 *~
 
 # private Python environment made by install.sh
-.venv/
+.conda-env

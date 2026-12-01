@@ -12,8 +12,9 @@
 #   ./install.sh --remove-bashrc remove the block this script added to ~/.bashrc
 #   ./install.sh --force-os      skip the Ubuntu 22.04 check (unsupported)
 #
-# Python packages go into a private virtualenv at ./.venv, never into the system
-# or your user site-packages, so packages you already have cannot conflict.
+# Python packages go into a private conda environment named "delivery-bot"
+# (Python 3.10, the same minor version as ROS Humble). Miniconda is installed if
+# conda is missing. Nothing is installed into the system or user site-packages.
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,8 +46,44 @@ trap 'die "failed at line $LINENO (see the output above)"' ERR
 
 if [ "$(id -u)" -eq 0 ]; then SUDO=""; else SUDO="sudo"; fi
 
-VENV="$ROOT/.venv"
-VPY="$VENV/bin/python"
+ENV_NAME="${DELIVERYBOT_ENV:-delivery-bot}"
+ENV_FILE="$ROOT/.conda-env"   # remembers where conda and the env live (read by scripts/env.sh)
+CONDA_BASE="" ENV_DIR="" VPY=""
+
+find_conda() {
+  local d
+  CONDA_BASE=""
+  if command -v conda >/dev/null 2>&1; then
+    CONDA_BASE="$(conda info --base 2>/dev/null || true)"
+  fi
+  if [ -z "$CONDA_BASE" ]; then
+    for d in "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/miniforge3" /opt/conda /opt/miniconda3; do
+      if [ -x "$d/bin/conda" ]; then CONDA_BASE="$d"; break; fi
+    done
+  fi
+  [ -n "$CONDA_BASE" ]
+}
+use_env_dir() {
+  ENV_DIR="$CONDA_BASE/envs/$ENV_NAME"
+  VPY="$ENV_DIR/bin/python"
+}
+load_env_file() {
+  # shellcheck disable=SC1090
+  [ -f "$ENV_FILE" ] && . "$ENV_FILE"
+  [ -n "${DB_ENV_DIR:-}" ] || return 1
+  ENV_DIR="$DB_ENV_DIR"; VPY="$ENV_DIR/bin/python"
+}
+install_miniconda() {
+  say "Installing Miniconda (conda was not found)"
+  local arch tmp
+  case "$(uname -m)" in x86_64) arch=x86_64 ;; aarch64) arch=aarch64 ;; *) die "unsupported architecture $(uname -m) for Miniconda" ;; esac
+  tmp="$(mktemp -d)"
+  curl -fsSL "https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-$arch.sh" -o "$tmp/miniconda.sh" \
+    || die "could not download Miniconda. Install conda yourself (https://docs.conda.io/en/latest/miniconda.html) and run ./install.sh again."
+  bash "$tmp/miniconda.sh" -b -p "$HOME/miniconda3"
+  rm -rf "$tmp"
+  CONDA_BASE="$HOME/miniconda3"
+}
 # Never read packages from ~/.local: that is where old, conflicting installs hide.
 export PYTHONNOUSERSITE=1
 
@@ -67,7 +104,7 @@ add_bashrc_block() {
 # Added by install.sh from $ROOT. Remove it with: ./install.sh --remove-bashrc
 [ -f /opt/ros/humble/setup.bash ] && . /opt/ros/humble/setup.bash
 export PYTHONNOUSERSITE=1
-[ -f "$ROOT/.venv/bin/activate" ] && . "$ROOT/.venv/bin/activate"
+[ -f "$ROOT/scripts/env.sh" ] && . "$ROOT/scripts/env.sh"
 [ -f "$ROOT/install/setup.bash" ] && . "$ROOT/install/setup.bash"
 BLOCK
     printf '%s\n' "$BLOCK_END"
@@ -126,12 +163,13 @@ install_ros() {
 
 self_check() {
   say "Self-check"
-  [ -x "$VPY" ] || die "no virtualenv at $VENV. Run ./install.sh first."
+  load_env_file && [ -x "$VPY" ] || die "no conda environment found. Run ./install.sh first."
   set +u
   # shellcheck disable=SC1091
   source /opt/ros/humble/setup.bash
   set -u
-  VENV_DIR="$VENV" "$VPY" - <<'PY' || die "self-check failed"
+  export PATH="$ENV_DIR/bin:$PATH"
+  VENV_DIR="$ENV_DIR" "$VPY" - <<'PY' || die "self-check failed"
 import importlib, os, sys
 venv = os.environ["VENV_DIR"]
 mods = ["cv2", "pygame", "pyzbar", "qrcode", "onnxruntime", "websockets", "PIL",
@@ -158,19 +196,20 @@ if bad:
     for line in bad:
         print("   -", line)
     sys.exit(1)
-print("  [ok] Python modules import from the private environment, rclpy works")
+print("  [ok] Python modules import from the conda environment, rclpy works with it")
 PY
   if [ -f install/setup.bash ]; then ok "workspace built (install/setup.bash)"; else warn "workspace not built yet"; fi
 }
 
 build_workspace() {
   say "Building the ROS workspace (colcon, inside the private environment)"
+  load_env_file || die "no conda environment found. Run ./install.sh first."
   set +u
   # shellcheck disable=SC1091
   source /opt/ros/humble/setup.bash
-  # shellcheck disable=SC1091
-  . "$VENV/bin/activate"
   set -u
+  # Python from the conda env comes first, so nodes get its interpreter and packages.
+  export PATH="$ENV_DIR/bin:$PATH" CONDA_PREFIX="$ENV_DIR"
   colcon build --symlink-install
   ok "built"
 }
@@ -178,7 +217,6 @@ build_workspace() {
 if [ "$CHECK_ONLY" -eq 1 ]; then check_system; self_check; exit 0; fi
 if [ "$BUILD_ONLY" -eq 1 ]; then
   check_system
-  [ -x "$VPY" ] || die "no virtualenv at $VENV. Run ./install.sh first."
   build_workspace
   exit 0
 fi
@@ -217,25 +255,30 @@ else
   stamp_set rosdep "$ROSDEP_HASH"
 fi
 
-# ---------------------------------------------------------------- python (once, private env)
-say "Python packages (private environment in .venv, one resolver pass)"
-# --system-site-packages keeps the ROS tools (colcon, rosdep, catkin_pkg) usable;
-# packages installed into .venv always win over anything installed system-wide.
+# ---------------------------------------------------------------- python (once, conda env)
+say "Python packages (conda environment '$ENV_NAME', Python 3.10)"
+if ! find_conda; then install_miniconda; else ok "conda found at $CONDA_BASE"; fi
+use_env_dir
+CONDA="$CONDA_BASE/bin/conda"
 if [ ! -x "$VPY" ]; then
-  python3 -m venv --system-site-packages "$VENV"
+  # conda-forge only (no Anaconda terms prompt); python 3.10 matches ROS Humble.
+  "$CONDA" create -y -n "$ENV_NAME" --override-channels -c conda-forge python=3.10 pip
 fi
+printf 'DB_CONDA_BASE=%q\nDB_ENV_DIR=%q\n' "$CONDA_BASE" "$ENV_DIR" > "$ENV_FILE"
 REQ_FILES=(requirements.txt)
 [ "$WITH_XTTS" -eq 1 ] && REQ_FILES+=(requirements-xtts.txt)
 PY_HASH="$(hash_of "${REQ_FILES[@]}")"
-if stamp_ok pip "$PY_HASH" && [ -f "$VENV/.deps-ok" ]; then
+if stamp_ok pip "$PY_HASH" && [ -f "$ENV_DIR/.deps-ok" ]; then
   ok "already installed for the current requirements"
 else
-  # ROS Humble expects setuptools 58.x for ament_python packages.
+  # ROS Humble expects setuptools 58.x for ament_python packages. The ROS build
+  # tools are installed here too, so colcon and the nodes use the same Python.
   "$VPY" -m pip install --upgrade pip "setuptools==58.2.0" wheel
+  "$VPY" -m pip install colcon-common-extensions catkin_pkg lark
   pip_args=(-r requirements.txt)
   [ "$WITH_XTTS" -eq 1 ] && pip_args+=(-r requirements-xtts.txt)
   "$VPY" -m pip install "${pip_args[@]}"
-  touch "$VENV/.deps-ok"
+  touch "$ENV_DIR/.deps-ok"
   stamp_set pip "$PY_HASH"
 fi
 

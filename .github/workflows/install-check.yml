@@ -85,7 +85,7 @@ jobs:
       - name: Your existing packages were left alone, the project uses its own
         run: |
           /usr/bin/python3 -c "import numpy, pydantic; print('system python still has:', numpy.__version__, pydantic.VERSION); assert numpy.__version__ == '1.21.5'"
-          .venv/bin/python -c "import numpy, pydantic; print('private env has:', numpy.__version__, pydantic.VERSION); assert numpy.__version__ != '1.21.5' and pydantic.VERSION.startswith('2.')"
+          "$(. ./.conda-env; echo $DB_ENV_DIR)/bin/python" -c "import numpy, pydantic; print('conda env has:', numpy.__version__, pydantic.VERSION); assert numpy.__version__ != '1.21.5' and pydantic.VERSION.startswith('2.')"
           ./install.sh --check
       - name: ./app starts and serves the dashboard
         run: |
