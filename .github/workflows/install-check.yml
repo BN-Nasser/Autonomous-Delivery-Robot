@@ -13,8 +13,8 @@ jobs:
       - name: Shell syntax and lint
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
-          bash -n install.sh install_deps.sh app chat docker/entrypoint.sh
-          shellcheck -x install.sh install_deps.sh docker/entrypoint.sh
+          bash -n install.sh install_deps.sh app chat scripts/env.sh docker/entrypoint.sh
+          shellcheck -x install.sh install_deps.sh scripts/env.sh docker/entrypoint.sh
       - name: Clean install of requirements.txt (one pass, no reinstalls)
         run: |
           python3 -m venv /tmp/v && /tmp/v/bin/pip install -U pip
@@ -40,14 +40,63 @@ jobs:
     container: ros:humble
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies (same script users run)
+      - name: Install (ROS already present, so that step is skipped), build, self-check
         run: |
           apt-get update
-          ./install.sh --no-build --skip-models
-      - name: Build the workspace
-        run: . /opt/ros/humble/setup.sh && colcon build --symlink-install
-      - name: Self-check
-        run: ./install.sh --check
+          ./install.sh --skip-models
+      - name: Second run changes nothing and keeps one ~/.bashrc block
+        run: |
+          ./install.sh --skip-models | tee /tmp/second.log
+          grep -q "already installed" /tmp/second.log
+          test "$(grep -c '>>> delivery-bot >>>' ~/.bashrc)" = 1
+          ./install.sh --remove-bashrc
+          test "$(grep -c 'delivery-bot' ~/.bashrc)" = 0
+      - name: ./app starts and serves the dashboard
+        run: |
+          apt-get install -y --no-install-recommends curl net-tools
+          ./app > /tmp/app.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8502/_stcore/health >/dev/null 2>&1; then echo "dashboard is up after $((i*5))s"; break; fi
+            sleep 5
+          done
+          curl -fsS http://127.0.0.1:8502/_stcore/health
+          (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && echo "rosbridge is listening on 9090"
+          tail -30 /tmp/app.log
+
+  fresh-ubuntu-polluted:
+    # The real "any user" path: a bare Ubuntu 22.04 with no ROS, and a Python
+    # that already has old, conflicting packages both system-wide and in ~/.local.
+    needs: scripts-and-python
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    container: ubuntu:22.04
+    steps:
+      - name: Bare machine plus conflicting Python packages
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update && apt-get install -y python3-pip git curl net-tools
+          OLD="numpy==1.21.5 pydantic==1.10.13 pillow==9.0.0 pandas==1.3.5 opencv-python==4.5.5.64 langchain==0.0.200"
+          pip3 install $OLD
+          pip3 install --user $OLD
+          python3 -c "import numpy, pydantic; print('before:', numpy.__version__, pydantic.VERSION)"
+      - uses: actions/checkout@v4
+      - name: install.sh installs ROS, the private environment and builds
+        run: ./install.sh --skip-models
+      - name: Your existing packages were left alone, the project uses its own
+        run: |
+          /usr/bin/python3 -c "import numpy, pydantic; print('system python still has:', numpy.__version__, pydantic.VERSION); assert numpy.__version__ == '1.21.5'"
+          .venv/bin/python -c "import numpy, pydantic; print('private env has:', numpy.__version__, pydantic.VERSION); assert numpy.__version__ != '1.21.5' and pydantic.VERSION.startswith('2.')"
+          ./install.sh --check
+      - name: ./app starts and serves the dashboard
+        run: |
+          ./app > /tmp/app.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8502/_stcore/health >/dev/null 2>&1; then echo "dashboard is up after $((i*5))s"; break; fi
+            sleep 5
+          done
+          curl -fsS http://127.0.0.1:8502/_stcore/health
+          (ss -ltn 2>/dev/null || netstat -ltn) | grep -q ':9090 ' && echo "rosbridge is listening on 9090"
+          tail -30 /tmp/app.log
 
   docker:
     needs: scripts-and-python
@@ -59,3 +108,15 @@ jobs:
         run: docker compose build
       - name: Compose file is valid
         run: docker compose config -q
+      - name: Self-check inside the image
+        run: docker compose run --rm --no-deps app ./install.sh --check
+      - name: The app container starts and serves the dashboard
+        run: |
+          docker compose up -d app
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8502/_stcore/health >/dev/null 2>&1; then echo "dashboard is up after $((i*5))s"; break; fi
+            sleep 5
+          done
+          curl -fsS http://127.0.0.1:8502/_stcore/health
+          docker compose logs app | tail -30
+          docker compose down

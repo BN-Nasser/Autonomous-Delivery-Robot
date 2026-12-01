@@ -35,6 +35,10 @@ else
   exit 1
 fi
 
+# ---------- Private Python environment (made by ./install.sh) ----------
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/scripts/env.sh" || exit 1
+
 # ---------- Build & source workspace if needed ----------
 pushd "${WS_ROOT}" >/dev/null
 if [[ -f "install/setup.bash" ]]; then

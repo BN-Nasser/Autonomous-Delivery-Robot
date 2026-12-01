@@ -11,11 +11,11 @@ COPY install.sh install_deps.sh requirements.txt requirements-xtts.txt ./
 COPY scripts ./scripts
 COPY src ./src
 RUN apt-get update \
- && ./install.sh --no-build --skip-models \
+ && ./install.sh --no-build --skip-models --no-bashrc \
  && rm -rf /var/lib/apt/lists/*
 
 # Layer 2: build the ROS workspace.
-RUN . /opt/ros/humble/setup.sh && colcon build --symlink-install
+RUN ./install.sh --build-only
 
 # Layer 3: everything else (launchers, maps, docs).
 COPY . .

@@ -38,3 +38,6 @@ generated_qr/
 .~lock.*
 *.zip
 *~
+
+# private Python environment made by install.sh
+.venv/

@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # One-command installer for the Autonomous Delivery Robot.
-# Ubuntu 22.04 + ROS 2 Humble. Safe to re-run: finished steps are skipped.
+# Ubuntu 22.04. Installs ROS 2 Humble if it is missing. Safe to re-run: finished steps are skipped.
 #
 #   ./install.sh                 deps + models + colcon build
 #   ./install.sh --no-build      deps + models only
 #   ./install.sh --skip-models   do not download the chatbot models now
 #   ./install.sh --with-xtts     also install the optional Coqui XTTS voice
 #   ./install.sh --check         only verify an existing install
+#   ./install.sh --build-only    only run colcon build (needs a finished install)
+#   ./install.sh --no-bashrc     do not touch ~/.bashrc
+#   ./install.sh --remove-bashrc remove the block this script added to ~/.bashrc
+#   ./install.sh --force-os      skip the Ubuntu 22.04 check (unsupported)
+#
+# Python packages go into a private virtualenv at ./.venv, never into the system
+# or your user site-packages, so packages you already have cannot conflict.
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,14 +21,18 @@ cd "$ROOT"
 STAMP_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/delivery-bot"
 mkdir -p "$STAMP_DIR"
 
-DO_BUILD=1 DO_MODELS=1 WITH_XTTS=0 CHECK_ONLY=0
+DO_BUILD=1 DO_MODELS=1 WITH_XTTS=0 CHECK_ONLY=0 BUILD_ONLY=0 DO_BASHRC=1 REMOVE_BASHRC=0 FORCE_OS=0
 for arg in "$@"; do
   case "$arg" in
     --no-build) DO_BUILD=0 ;;
     --skip-models) DO_MODELS=0 ;;
     --with-xtts) WITH_XTTS=1 ;;
     --check) CHECK_ONLY=1 ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    --build-only) BUILD_ONLY=1 ;;
+    --no-bashrc) DO_BASHRC=0 ;;
+    --remove-bashrc) REMOVE_BASHRC=1 ;;
+    --force-os) FORCE_OS=1 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -33,6 +44,41 @@ die()  { printf '  [error] %s\n' "$*" >&2; exit 1; }
 trap 'die "failed at line $LINENO (see the output above)"' ERR
 
 if [ "$(id -u)" -eq 0 ]; then SUDO=""; else SUDO="sudo"; fi
+
+VENV="$ROOT/.venv"
+VPY="$VENV/bin/python"
+# Never read packages from ~/.local: that is where old, conflicting installs hide.
+export PYTHONNOUSERSITE=1
+
+BLOCK_BEGIN="# >>> delivery-bot >>>"
+BLOCK_END="# <<< delivery-bot <<<"
+remove_bashrc_block() {
+  local f="$HOME/.bashrc"
+  [ -f "$f" ] || return 0
+  sed -i "/^$BLOCK_BEGIN\$/,/^$BLOCK_END\$/d" "$f"
+}
+add_bashrc_block() {
+  local f="$HOME/.bashrc"
+  touch "$f"
+  remove_bashrc_block
+  {
+    printf '\n%s\n' "$BLOCK_BEGIN"
+    cat <<BLOCK
+# Added by install.sh from $ROOT. Remove it with: ./install.sh --remove-bashrc
+[ -f /opt/ros/humble/setup.bash ] && . /opt/ros/humble/setup.bash
+export PYTHONNOUSERSITE=1
+[ -f "$ROOT/.venv/bin/activate" ] && . "$ROOT/.venv/bin/activate"
+[ -f "$ROOT/install/setup.bash" ] && . "$ROOT/install/setup.bash"
+BLOCK
+    printf '%s\n' "$BLOCK_END"
+  } >> "$f"
+}
+
+if [ "$REMOVE_BASHRC" -eq 1 ]; then
+  remove_bashrc_block
+  say "Removed the delivery-bot block from ~/.bashrc"
+  exit 0
+fi
 
 stamp_ok()  { [ -f "$STAMP_DIR/$1" ] && [ "$(cat "$STAMP_DIR/$1")" = "$2" ]; }
 stamp_set() { printf '%s' "$2" > "$STAMP_DIR/$1"; }
@@ -46,44 +92,96 @@ check_system() {
     # shellcheck disable=SC1091
     . /etc/os-release
     if [ "${ID:-}" != "ubuntu" ] || [ "${VERSION_ID:-}" != "22.04" ]; then
-      warn "tested on Ubuntu 22.04; found ${PRETTY_NAME:-unknown}"
+      if [ "$FORCE_OS" -eq 1 ]; then
+        warn "unsupported system (${PRETTY_NAME:-unknown}), continuing because of --force-os"
+      else
+        die "this needs Ubuntu 22.04 with ROS 2 Humble (found ${PRETTY_NAME:-unknown}). On any other system use Docker, see the README."
+      fi
     else
       ok "Ubuntu 22.04"
     fi
   fi
-  [ -f /opt/ros/humble/setup.bash ] || die "ROS 2 Humble not found at /opt/ros/humble. Install it first: https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html"
-  ok "ROS 2 Humble"
+  if [ -f /opt/ros/humble/setup.bash ]; then
+    ok "ROS 2 Humble already installed"
+  else
+    install_ros
+    [ -f /opt/ros/humble/setup.bash ] || die "ROS 2 Humble install did not produce /opt/ros/humble/setup.bash"
+    ok "ROS 2 Humble installed"
+  fi
+}
+
+# ROS 2 Humble from the official apt repository (same steps as docs.ros.org).
+install_ros() {
+  say "Installing ROS 2 Humble (not found at /opt/ros/humble)"
+  export DEBIAN_FRONTEND=noninteractive
+  $SUDO apt-get update
+  $SUDO apt-get install -y --no-install-recommends ca-certificates curl gnupg lsb-release software-properties-common
+  $SUDO add-apt-repository -y universe
+  $SUDO curl -fsSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(. /etc/os-release && echo "$UBUNTU_CODENAME") main" \
+    | $SUDO tee /etc/apt/sources.list.d/ros2.list >/dev/null
+  $SUDO apt-get update
+  $SUDO apt-get install -y ros-humble-desktop ros-dev-tools
 }
 
 self_check() {
   say "Self-check"
-  local bad=0
-  python3 - <<'PY' || bad=1
-import importlib, sys
+  [ -x "$VPY" ] || die "no virtualenv at $VENV. Run ./install.sh first."
+  set +u
+  # shellcheck disable=SC1091
+  source /opt/ros/humble/setup.bash
+  set -u
+  VENV_DIR="$VENV" "$VPY" - <<'PY' || die "self-check failed"
+import importlib, os, sys
+venv = os.environ["VENV_DIR"]
 mods = ["cv2", "pygame", "pyzbar", "qrcode", "onnxruntime", "websockets", "PIL",
         "fpdf", "plotly", "streamlit", "pandas", "matplotlib", "langchain",
-        "langgraph", "edge_tts", "yaml", "flask_socketio", "waitress"]
-missing = []
+        "langgraph", "edge_tts", "yaml", "flask_socketio", "waitress", "numpy", "pydantic"]
+bad = []
 for m in mods:
     try:
-        importlib.import_module(m)
+        mod = importlib.import_module(m)
     except Exception as e:
-        missing.append(f"{m} ({type(e).__name__})")
-if missing:
-    print("  [error] Python modules failed to import:", ", ".join(missing))
+        bad.append(f"{m}: import failed ({type(e).__name__}: {e})")
+        continue
+    path = getattr(mod, "__file__", "") or ""
+    if m in ("numpy", "pydantic", "cv2", "PIL", "langchain", "pandas") and not path.startswith(venv):
+        bad.append(f"{m}: loaded from {path}, not from the private environment")
+try:
+    import rclpy
+    rclpy.init()
+    rclpy.shutdown()
+except Exception as e:
+    bad.append(f"rclpy: {type(e).__name__}: {e}")
+if bad:
+    print("  [error] problems found:")
+    for line in bad:
+        print("   -", line)
     sys.exit(1)
-print("  [ok] Python modules import")
+print("  [ok] Python modules import from the private environment, rclpy works")
 PY
-  if python3 -m pip check >/dev/null 2>&1; then
-    ok "pip check: no conflicts"
-  else
-    warn "pip check reports conflicts:"; python3 -m pip check || true
-  fi
   if [ -f install/setup.bash ]; then ok "workspace built (install/setup.bash)"; else warn "workspace not built yet"; fi
-  [ "$bad" -eq 0 ] || die "self-check failed"
+}
+
+build_workspace() {
+  say "Building the ROS workspace (colcon, inside the private environment)"
+  set +u
+  # shellcheck disable=SC1091
+  source /opt/ros/humble/setup.bash
+  # shellcheck disable=SC1091
+  . "$VENV/bin/activate"
+  set -u
+  colcon build --symlink-install
+  ok "built"
 }
 
 if [ "$CHECK_ONLY" -eq 1 ]; then check_system; self_check; exit 0; fi
+if [ "$BUILD_ONLY" -eq 1 ]; then
+  check_system
+  [ -x "$VPY" ] || die "no virtualenv at $VENV. Run ./install.sh first."
+  build_workspace
+  exit 0
+fi
 
 check_system
 
@@ -119,17 +217,25 @@ else
   stamp_set rosdep "$ROSDEP_HASH"
 fi
 
-# ---------------------------------------------------------------- python (once)
-say "Python packages (one resolver pass)"
+# ---------------------------------------------------------------- python (once, private env)
+say "Python packages (private environment in .venv, one resolver pass)"
+# --system-site-packages keeps the ROS tools (colcon, rosdep, catkin_pkg) usable;
+# packages installed into .venv always win over anything installed system-wide.
+if [ ! -x "$VPY" ]; then
+  python3 -m venv --system-site-packages "$VENV"
+fi
 REQ_FILES=(requirements.txt)
 [ "$WITH_XTTS" -eq 1 ] && REQ_FILES+=(requirements-xtts.txt)
 PY_HASH="$(hash_of "${REQ_FILES[@]}")"
-if stamp_ok pip "$PY_HASH"; then
+if stamp_ok pip "$PY_HASH" && [ -f "$VENV/.deps-ok" ]; then
   ok "already installed for the current requirements"
 else
+  # ROS Humble expects setuptools 58.x for ament_python packages.
+  "$VPY" -m pip install --upgrade pip "setuptools==58.2.0" wheel
   pip_args=(-r requirements.txt)
   [ "$WITH_XTTS" -eq 1 ] && pip_args+=(-r requirements-xtts.txt)
-  python3 -m pip install "${pip_args[@]}"
+  "$VPY" -m pip install "${pip_args[@]}"
+  touch "$VENV/.deps-ok"
   stamp_set pip "$PY_HASH"
 fi
 
@@ -176,16 +282,21 @@ fi
 # ---------------------------------------------------------------- models (once)
 if [ "$DO_MODELS" -eq 1 ]; then
   say "Chatbot models (downloaded once into the Hugging Face cache)"
-  python3 scripts/prefetch_models.py
+  "$VPY" scripts/prefetch_models.py
 else
   say "Skipping model download (first ./chat start will fetch them)"
 fi
 
 # ---------------------------------------------------------------- build
 if [ "$DO_BUILD" -eq 1 ]; then
-  say "Building the ROS workspace (colcon)"
-  colcon build --symlink-install
-  ok "built"
+  build_workspace
+fi
+
+# ---------------------------------------------------------------- ~/.bashrc
+if [ "$DO_BASHRC" -eq 1 ]; then
+  say "Shell setup (~/.bashrc)"
+  add_bashrc_block
+  ok "added a marked block to ~/.bashrc (ROS, the private environment, this workspace). Open a new terminal to use it."
 fi
 
 self_check
