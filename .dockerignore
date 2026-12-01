@@ -1,0 +1,8 @@
+.git
+build
+install
+log
+**/__pycache__
+mission_proof
+mobile/**/build
+docs/assets

@@ -1,0 +1,7 @@
+# OPTIONAL: Coqui XTTS voice (only the `coqui_tts_node` executable uses it;
+# the default chatbot launch uses Piper, so the normal install does not need this).
+# Heavy: pulls torch. Install with:  ./install.sh --with-xtts
+# Note: TTS needs a Python build toolchain (pyworld compiles from source).
+numpy>=1.22.4,<2.0.0
+torch
+TTS

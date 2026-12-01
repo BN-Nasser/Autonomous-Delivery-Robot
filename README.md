@@ -234,26 +234,33 @@ The dashboard automatically reads from `delivery_log.csv` which is populated by 
 
 ### Installation
 
-1.  **Clone the Repository**
-    ```bash
-    cd ~
-    git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git
-    mv Autonomous-Delivery-Robot ws
-    cd ws
-    ```
+One command installs everything once (system packages, ROS dependencies, Python packages, ONNX Runtime headers, the chatbot models) and builds the workspace:
 
-2.  **Install Dependencies**
-    ```bash
-    cd ~/ws
-    rosdep install --from-paths src --ignore-src -r -y
-    pip install -r requirements.txt  # For YOLO, OpenCV, etc.
-    ```
+```bash
+git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
+cd ws
+./install.sh
+```
 
-3.  **Build the Workspace**
-    ```bash
-    colcon build --symlink-install
-    source install/setup.bash
-    ```
+The installer is safe to re-run: finished steps are skipped, and each package is installed in a single pass.
+
+| Option | What it does |
+| :--- | :--- |
+| `--no-build` | Install dependencies and models, skip `colcon build` (what `install_deps.sh` does) |
+| `--skip-models` | Do not download the chatbot models now (the first `./chat` start will fetch them) |
+| `--with-xtts` | Also install the optional Coqui XTTS voice (`requirements-xtts.txt`, pulls torch) |
+| `--check` | Only verify an existing install |
+
+The chatbot models (Qwen2.5-Coder-3B GGUF ~2.1 GB, Whisper small ~0.5 GB, Piper voice ~63 MB) are downloaded once into the standard Hugging Face cache.
+
+### Docker
+
+```bash
+docker compose --profile setup run --rm models   # once: download the chatbot models
+docker compose up --build app chat               # mobile bridge + dashboard + chatbot
+```
+
+The Android app connects to `ws://<host>:9090`, the dashboard is at `http://<host>:8502`. Compose uses host networking (Linux) so ROS 2 discovery works. Gazebo/RViz need a display and are run from a normal install.
 
 ### Building the Android App
 
@@ -392,8 +399,11 @@ cd ws
 ├── test/             # Hardware, sensor, and integration test scripts
 ├── app               # Executable launcher for the application backend
 ├── chat              # Executable launcher for the Rafiq chatbot stack
-├── install_deps.sh   # Project dependency installation script
-├── requirements.txt  # Python dependencies
+├── install.sh        # One-command installer (deps, models, build)
+├── install_deps.sh   # Dependencies only (calls install.sh --no-build)
+├── requirements.txt  # Python dependencies (single resolver pass)
+├── requirements-xtts.txt # Optional Coqui XTTS voice
+├── Dockerfile / docker-compose.yml  # Run the stack in containers
 └── docs/             # Project documentation assets
 ```
 
