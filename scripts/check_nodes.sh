@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Checks that ./app and ./chat would start the same nodes the launch files name.
+# 1) every package/executable named in the launch files exists in the built workspace
+# 2) with ./app running, the core nodes show up in `ros2 node list`
+set +u
+# shellcheck disable=SC1091
+source /opt/ros/humble/setup.bash
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091
+source "$ROOT/scripts/env.sh"
+# shellcheck disable=SC1091
+source "$ROOT/install/setup.bash"
+bad=0
+for lf in src/deliverybot_bringup/launch/app.launch.py src/App/chatbot/chatbot_ros/launch/chatbot.launch.py; do
+  pkgs=$(python3 - "$ROOT/$lf" <<'PY'
+import re, sys
+t = open(sys.argv[1]).read()
+for m in re.finditer(r"package\s*=\s*['\"]([\w]+)['\"]\s*,\s*executable\s*=\s*['\"]([\w.]+)['\"]", t):
+    print(m.group(1), m.group(2))
+PY
+)
+  while read -r pkg exe; do
+    [ -z "$pkg" ] && continue
+    if ros2 pkg executables "$pkg" 2>/dev/null | grep -q " $exe\$"; then echo "ok   $pkg/$exe"
+    else echo "MISSING $pkg/$exe (named in $lf)"; bad=1; fi
+  done <<< "$pkgs"
+done
+if [ "${1:-}" = "--running" ]; then
+  nodes=$(ros2 node list 2>/dev/null)
+  echo "$nodes"
+  for n in rosbridge_websocket web_video_server app_goal_gateway order_logger_node; do
+    echo "$nodes" | grep -q "/$n\$" && echo "running $n" || { echo "NOT RUNNING $n"; bad=1; }
+  done
+fi
+exit $bad
