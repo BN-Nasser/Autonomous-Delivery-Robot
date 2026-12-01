@@ -168,6 +168,45 @@ jobs:
           grep -q "already downloaded" /tmp/second.log || grep -q "Skipping" /tmp/second.log
           ! grep -qE "^(Get:[0-9]+|Downloading |Collecting )" /tmp/second.log
 
+  docker-run:
+    # The Docker path for real: models fetched once into the volume, then ./app and ./chat run in
+    # containers and are checked the same way as the native install.
+    needs: scripts-and-python
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build the image
+        run: docker compose build
+      - name: Download the models once into the volume
+        run: |
+          docker compose --profile setup run --rm models 2>&1 | tee /tmp/models1.log
+          ! grep -q '^skip' /tmp/models1.log
+          docker compose --profile setup run --rm models 2>&1 | tee /tmp/models2.log
+          test "$(grep -c '^skip' /tmp/models2.log)" = 4
+      - name: Start app and chat
+        run: |
+          mkdir -p /tmp/dlogs && chmod 777 /tmp/dlogs
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d app chat
+          sleep 10; docker compose ps
+      - name: Both containers are really running
+        run: |
+          rc=0
+          docker compose exec -T app /usr/local/bin/entrypoint.sh scripts/run_check.sh /logs/app.log /logs/chat.log 900 || rc=$?
+          echo "=============== app.log"; tail -80 /tmp/dlogs/app.log
+          echo "=============== chat.log"; tail -120 /tmp/dlogs/chat.log
+          exit $rc
+      - name: Clean shutdown (no container is killed)
+        run: |
+          docker compose stop -t 60
+          docker compose ps -a --format '{{.Service}} exit={{.ExitCode}}'
+          test "$(docker compose ps -a --format '{{.ExitCode}}' | grep -c '^137$')" = 0
+          docker compose down
+
   models-reuse:
     # Downloads the real model files once with the prefetch script, then runs the same
     # C++ downloader the chatbot nodes use and checks it reuses them without downloading.
