@@ -26,6 +26,7 @@ services:
 
   app:
     <<: *robot
+    ipc: shareable   # chat joins this IPC space: ROS 2 shared-memory transport only works inside one
     command: ["./app"]
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8502/_stcore/health', timeout=3)\""]
@@ -36,6 +37,7 @@ services:
 
   chat:
     <<: *robot
+    ipc: "service:app"
     command: ["./chat"]
     depends_on:
       - app
