@@ -281,7 +281,7 @@ cuda_report() {
   for f in $libs; do
     if ldd "$f" 2>/dev/null | grep -q 'not found'; then warn "$f has unresolved libraries"; missing=1; fi
   done
-  [ "$missing" -eq 0 ] && ok "chatbot mode: GPU. CUDA libraries built: $(printf '%s\n' $libs | xargs -n1 basename | sort -u | tr '\n' ' ')"
+  [ "$missing" -eq 0 ] && ok "chatbot mode: GPU. CUDA libraries built: $(printf '%s\n' "$libs" | xargs -n1 basename | sort -u | tr '\n' ' ')"
   if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
     ok "device the chatbot will use: $(nvidia-smi -L | head -n1)"
   else
