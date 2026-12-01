@@ -209,32 +209,52 @@ The dashboard displays:
 - **Main Panel**: 4 KPI cards → Time series chart → Pie chart → Busy hours analysis → Data table
 <!-- TODO: add screenshots to docs/ and reference them here -->
 
-### Running the Dashboard
-
-```bash
-# Install dependencies
-pip install -r src/App/order_logger/dashboard/requirements.txt
-
-# Launch the dashboard
-cd src/App/order_logger/dashboard
-streamlit run dashboard.py
-```
-
-The dashboard automatically reads from `delivery_log.csv` which is populated by the order logging system during robot operations.
-
 ---
 
 ## Getting Started
 
-### Prerequisites
-*   **Ubuntu 22.04 LTS**
-*   **ROS 2 Humble Hawksbill**
-*   **Gazebo Fortress** or **Ignition**
-*   **Android Studio** (for app development)
+There are two ways to run the robot software on your laptop. Pick one.
 
-### Installation
+| | Docker | Without Docker |
+| :--- | :--- | :--- |
+| Works on | Any Linux machine with Docker | Ubuntu 22.04 only |
+| You need | Docker and Docker Compose | Nothing else, the installer adds ROS 2 Humble |
+| Good for | Running the app bridge, dashboard and chatbot | Everything, including Gazebo and RViz on your screen |
 
-One command installs everything once (system packages, ROS dependencies, Python packages, ONNX Runtime headers, the chatbot models) and builds the workspace:
+The Android app connects to `ws://<your-laptop-ip>:9090` and the dashboard is at `http://<your-laptop-ip>:8502`.
+
+### Install with Docker
+
+Everything runs inside one image, so nothing on your machine can clash with it. Compose uses host networking so ROS 2 discovery and the phone connection just work, which means this path is for Linux hosts. On macOS or Windows, use an Ubuntu 22.04 machine or VM.
+
+Install Docker first if you do not have it:
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker "$USER"
+```
+
+Log out and back in once so the group change applies. Then:
+
+```bash
+git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
+cd ws
+docker compose --profile setup run --rm models
+docker compose up --build app chat
+```
+
+The third command builds the image and downloads the chatbot models once (about 2.7 GB, kept in a Docker volume). The last command starts the mobile bridge, the dashboard and the chatbot. Stop everything with `Ctrl+C`, or from another terminal:
+
+```bash
+cd ws
+docker compose down
+```
+
+Gazebo and RViz need a screen, so they are not in the container. Use the second path for those.
+
+### Install without Docker
+
+This path needs **Ubuntu 22.04**. The project is built on ROS 2 Humble, and Humble only supports Ubuntu 22.04, so other versions of Ubuntu will not work. The installer stops with a clear message if it finds anything else.
 
 ```bash
 git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
@@ -242,25 +262,63 @@ cd ws
 ./install.sh
 ```
 
-The installer is safe to re-run: finished steps are skipped, and each package is installed in a single pass.
+That is the whole setup. In order, the script:
+
+1. Checks that you are on Ubuntu 22.04.
+2. Installs ROS 2 Humble from the official ROS apt repository, unless `/opt/ros/humble` is already there (then it moves on).
+3. Installs the system packages and ROS dependencies (`rosdep`).
+4. Creates a private Python environment in `.venv` and installs every Python package into it. Nothing goes into your system Python or `~/.local`, and anything already installed there is ignored, so old or conflicting versions cannot break the project.
+5. Installs the ONNX Runtime headers the chatbot's voice needs.
+6. Downloads the chatbot models (Qwen2.5-Coder-3B ~2.1 GB, Whisper small ~0.5 GB, Piper voice ~63 MB) into the Hugging Face cache.
+7. Builds the workspace with `colcon`.
+8. Adds a short block to `~/.bashrc` (see below) and runs a self-check.
+
+You will be asked for your `sudo` password. Run it again any time: finished steps are skipped, and a changed `requirements.txt` is picked up.
+
+When it finishes, open a new terminal and start the robot software:
+
+```bash
+cd ws
+./app
+```
+
+In a second terminal, for the chatbot:
+
+```bash
+cd ws
+./chat
+```
+
+`./app` and `./chat` always use the `.venv` environment, so you never need to activate anything by hand.
+
+**What goes into `~/.bashrc`.** The installer adds one block between the markers `# >>> delivery-bot >>>` and `# <<< delivery-bot <<<`. It sources ROS 2 Humble, activates `.venv` and sources this workspace's `install/setup.bash`, so commands like `ros2 launch andino_gz ...` work in any new terminal. Running the installer again never duplicates the block. To take it out:
+
+```bash
+cd ws
+./install.sh --remove-bashrc
+```
 
 | Option | What it does |
 | :--- | :--- |
-| `--no-build` | Install dependencies and models, skip `colcon build` (what `install_deps.sh` does) |
-| `--skip-models` | Do not download the chatbot models now (the first `./chat` start will fetch them) |
-| `--with-xtts` | Also install the optional Coqui XTTS voice (`requirements-xtts.txt`, pulls torch) |
+| `--no-build` | Install dependencies and models, skip `colcon build` |
+| `--skip-models` | Skip the model download (the first `./chat` start will fetch them) |
+| `--with-xtts` | Also install the optional Coqui XTTS voice (pulls torch) |
 | `--check` | Only verify an existing install |
+| `--build-only` | Only run `colcon build` |
+| `--no-bashrc` | Leave `~/.bashrc` alone |
+| `--remove-bashrc` | Remove the block the installer added |
 
-The chatbot models (Qwen2.5-Coder-3B GGUF ~2.1 GB, Whisper small ~0.5 GB, Piper voice ~63 MB) are downloaded once into the standard Hugging Face cache.
+### Running the dashboard alone
 
-### Docker
+`./app` already starts the dashboard. To run only the dashboard:
 
 ```bash
-docker compose --profile setup run --rm models   # once: download the chatbot models
-docker compose up --build app chat               # mobile bridge + dashboard + chatbot
+cd ws
+source scripts/env.sh
+streamlit run src/App/order_logger/dashboard/dashboard.py
 ```
 
-The Android app connects to `ws://<host>:9090`, the dashboard is at `http://<host>:8502`. Compose uses host networking (Linux) so ROS 2 discovery works. Gazebo/RViz need a display and are run from a normal install.
+It reads `delivery_log.csv`, which the order logger fills while the robot works.
 
 ### Building the Android App
 
@@ -399,7 +457,8 @@ cd ws
 ├── test/             # Hardware, sensor, and integration test scripts
 ├── app               # Executable launcher for the application backend
 ├── chat              # Executable launcher for the Rafiq chatbot stack
-├── install.sh        # One-command installer (deps, models, build)
+├── install.sh        # One-command installer (ROS, private .venv, models, build)
+├── scripts/          # env.sh (loads .venv for ./app and ./chat), model prefetch
 ├── install_deps.sh   # Dependencies only (calls install.sh --no-build)
 ├── requirements.txt  # Python dependencies (single resolver pass)
 ├── requirements-xtts.txt # Optional Coqui XTTS voice
