@@ -4,33 +4,33 @@
 
 # Core & utilities
 empy==3.3.4
-expiringdict
-lxml
-numpy>=1.22.4,<2.0.0
-pandas
-pybind11
-PyYAML
-requests
-tqdm
-watchdog
+expiringdict==1.2.2
+lxml==6.2.1
+numpy==1.26.4
+pandas==2.3.3
+pybind11==3.1.0
+PyYAML==6.0.4
+requests==2.34.2
+tqdm==4.70.1
+watchdog==6.0.0
 
 # Web, dashboard & networking
-beautifulsoup4
-Flask
-Flask-SocketIO
-plotly
-streamlit
-waitress
-tornado
-cbor2
-ujson
-pymongo
-gTTS
-websockets
-jinja2
+beautifulsoup4==4.15.0
+Flask==3.1.3
+Flask-SocketIO==5.7.2
+plotly==7.2.0
+streamlit==1.65.0
+waitress==3.0.2
+tornado==6.5.10
+cbor2==6.3.0
+ujson==6.1.0
+pymongo==4.18.3
+gTTS==2.5.4
+websockets==16.1.1
+jinja2==3.1.6
 
 # LLM wrappers used by llama_ros (versions match src/App/chatbot/llama_ros/requirements.txt)
-huggingface_hub
+huggingface_hub==1.16.1
 langchain==0.3.27
 langchain-chroma==0.2.2
 langchain-community==0.3.27
@@ -39,19 +39,19 @@ langchain-openai==0.3.8
 langchain-text-splitters==0.3.11
 langgraph==0.4.5
 pydantic==2.9.2
-onnxruntime
-openai
+onnxruntime==1.23.2
+openai==1.109.1
 
 # Computer vision, media & audio
 fpdf==1.7.2
 matplotlib==3.10.7
 opencv-python==4.10.0.84
 Pillow==10.4.0
-pygame
+pygame==2.6.1
 pyzbar==0.1.9
 qrcode==8.2
 edge_tts==7.2.7
 
 # GUI & testing
-PyQt5
+PyQt5==5.15.11
 pytest==8.4.1

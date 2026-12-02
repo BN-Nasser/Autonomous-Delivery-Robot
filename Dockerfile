@@ -1,5 +1,6 @@
 # Autonomous Delivery Robot: one image for the app bridge, dashboard and chatbot.
-FROM ros:humble
+# Base image pinned by digest (the ros:humble tag moves); update on purpose: docker buildx imagetools inspect ros:humble
+FROM ros:humble@sha256:a18afd4a42ad603579d03b9012385dfeaf2e848423f0a6c41699766e7849c86c
 
 # GPU image: docker compose -f docker-compose.yml -f docker-compose.gpu.yml build
 ARG DELIVERYBOT_CUDA=auto
@@ -9,7 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 WORKDIR /ws
 
 # Layer 1: dependencies. Re-runs only when requirements or package manifests change.
-COPY install.sh install_deps.sh requirements.txt requirements-xtts.txt ./
+COPY install.sh install_deps.sh requirements.txt requirements.lock requirements-build.txt requirements-xtts.txt ./
 COPY scripts ./scripts
 COPY src ./src
 RUN apt-get update \

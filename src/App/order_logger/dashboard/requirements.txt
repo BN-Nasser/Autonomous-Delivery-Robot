@@ -1,6 +1,6 @@
-streamlit
-pandas
-jinja2
-plotly
-fpdf
-matplotlib
+streamlit==1.65.0
+pandas==2.3.3
+jinja2==3.1.6
+plotly==7.2.0
+fpdf==1.7.2
+matplotlib==3.10.7
