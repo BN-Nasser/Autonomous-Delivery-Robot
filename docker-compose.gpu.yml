@@ -1,6 +1,6 @@
 # GPU override. Needs an NVIDIA driver and the NVIDIA Container Toolkit on the host.
 #   docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile setup run --rm models
-#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build app chat
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 x-gpu: &gpu
   build:
     context: .
@@ -18,7 +18,9 @@ x-gpu: &gpu
 services:
   models:
     <<: *gpu
-  app:
+  bridge:
+    <<: *gpu
+  dashboard:
     <<: *gpu
   chat:
     <<: *gpu

@@ -1,21 +1,31 @@
-# Run the whole project through Docker:
-#   docker compose --profile setup run --rm models   # once: download chatbot models
-#   docker compose up --build app chat               # bridge + dashboard + chatbot
-# Host networking is used so ROS 2 discovery, the Android app (ws://<host>:9090)
-# and the dashboard (http://<host>:8502) work without port mapping.
-# Linux only (network_mode: host).
+# Run the whole project through Docker (Linux only):
+#   docker compose --profile setup run --rm models   # once: download the chatbot models
+#   docker compose up -d --build                     # start everything
+#   docker compose down                              # stop everything
+# Three services, one image:
+#   bridge     rosbridge (phone, ws://<host>:9090), web video, goal gateway, QR, like detector, order logger
+#   dashboard  the order dashboard (http://<host>:8502)
+#   chat       llama + whisper + piper + the chatbot state machine
+# Host networking is used so ROS 2 discovery and the phone work without port mapping.
+# Settings (all optional) go in a .env file next to this one: ROS_DOMAIN_ID, START_SLAM,
+# ROSBRIDGE_PORT, WEB_VIDEO_PORT, DASHBOARD_PORT.
 x-robot: &robot
   build: .
   image: delivery-bot:latest
   network_mode: host
   restart: unless-stopped
-  init: true   # forwards Ctrl+C / docker stop to ./app and ./chat so they shut down cleanly
+  init: true   # forwards docker stop to the launched processes so they shut down cleanly
   environment:
     ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
     ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+    START_SLAM: ${START_SLAM:-false}
+    ROSBRIDGE_PORT: ${ROSBRIDGE_PORT:-9090}
+    WEB_VIDEO_PORT: ${WEB_VIDEO_PORT:-8080}
+    DASHBOARD_PORT: ${DASHBOARD_PORT:-8502}
   volumes:
     - models:/root/.cache/huggingface
     - ros-logs:/root/.ros
+    - orders:/data   # delivery_log.csv: written by the order logger, read by the dashboard
 
 services:
   models:
@@ -24,24 +34,47 @@ services:
     restart: "no"
     command: ["python3", "scripts/prefetch_models.py"]
 
-  app:
+  bridge:
     <<: *robot
     ipc: shareable   # chat joins this IPC space: ROS 2 shared-memory transport only works inside one
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      START_SLAM: ${START_SLAM:-false}
+      ROSBRIDGE_PORT: ${ROSBRIDGE_PORT:-9090}
+      WEB_VIDEO_PORT: ${WEB_VIDEO_PORT:-8080}
+      START_DASHBOARD: "false"   # the dashboard is its own service
     command: ["./app"]
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8502/_stcore/health', timeout=3)\""]
-      interval: 30s
+      test: ["CMD-SHELL", "python3 -c \"import socket; socket.create_connection(('127.0.0.1', ${ROSBRIDGE_PORT:-9090}), 3)\""]
+      interval: 15s
       timeout: 5s
-      retries: 5
+      retries: 8
       start_period: 120s
+
+  dashboard:
+    <<: *robot
+    command: ["bash", "-c", "exec python3 -m streamlit run /ws/src/App/order_logger/dashboard/dashboard.py --server.port=$${DASHBOARD_PORT} --server.address=0.0.0.0 --server.headless=true"]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request,os; urllib.request.urlopen('http://127.0.0.1:%s/_stcore/health' % os.environ.get('DASHBOARD_PORT','8502'), timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
 
   chat:
     <<: *robot
-    ipc: "service:app"
+    ipc: "service:bridge"
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      SKIP_CHAT_BRIDGE: "1"   # the bridge service already runs chat_bridge
     command: ["./chat"]
     depends_on:
-      - app
+      bridge:
+        condition: service_healthy   # the phone bridge is up before the chatbot starts
 
 volumes:
   models:
   ros-logs:
+  orders:

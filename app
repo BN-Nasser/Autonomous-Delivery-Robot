@@ -70,7 +70,9 @@ echo "Using CYCLONEDDS_URI=${CYCLONEDDS_URI}"
 
 # ---------- Streamlit Dashboard (started first: ros2 launch below keeps running in the foreground) ----------
 DASHBOARD_SCRIPT="${WS_ROOT}/src/App/order_logger/dashboard/dashboard.py"
-if [[ -f "${DASHBOARD_SCRIPT}" ]]; then
+if [[ "${START_DASHBOARD:-true}" != "true" ]]; then
+  echo "  -> Dashboard not started here (START_DASHBOARD=${START_DASHBOARD})"
+elif [[ -f "${DASHBOARD_SCRIPT}" ]]; then
   # Kill any existing dashboard on this port
   if pgrep -f "streamlit.*${DASHBOARD_PORT}" >/dev/null; then
     echo "  -> Dashboard already running on port ${DASHBOARD_PORT}"
