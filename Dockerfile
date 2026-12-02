@@ -22,7 +22,10 @@ RUN ./install.sh --build-only
 # Layer 3: everything else (launchers, maps, docs).
 COPY . .
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh app chat
+RUN chmod +x /usr/local/bin/entrypoint.sh app chat \
+ && mkdir -p /seed /data \
+ && mv src/App/order_logger/dashboard/delivery_log.csv /seed/delivery_log.csv \
+ && ln -s /data/delivery_log.csv src/App/order_logger/dashboard/delivery_log.csv
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["./app"]
