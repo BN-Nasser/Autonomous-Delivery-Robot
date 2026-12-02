@@ -18,6 +18,7 @@ x-robot: &robot
   environment:
     ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
     ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+    FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
     START_SLAM: ${START_SLAM:-false}
     ROSBRIDGE_PORT: ${ROSBRIDGE_PORT:-9090}
     WEB_VIDEO_PORT: ${WEB_VIDEO_PORT:-8080}
@@ -26,6 +27,7 @@ x-robot: &robot
     - models:/root/.cache/huggingface
     - ros-logs:/root/.ros
     - orders:/data   # delivery_log.csv: written by the order logger, read by the dashboard
+    - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro   # UDP-only DDS, same for every machine
 
 services:
   models:
@@ -40,6 +42,7 @@ services:
     environment:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
       ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
       START_SLAM: ${START_SLAM:-false}
       ROSBRIDGE_PORT: ${ROSBRIDGE_PORT:-9090}
       WEB_VIDEO_PORT: ${WEB_VIDEO_PORT:-8080}
@@ -68,11 +71,88 @@ services:
     environment:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
       ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
       SKIP_CHAT_BRIDGE: "1"   # the bridge service already runs chat_bridge
     command: ["./chat"]
     depends_on:
       bridge:
         condition: service_healthy   # the phone bridge is up before the chatbot starts
+
+  # ---- The robot side, for the Raspberry Pi. Not started by a plain `docker compose up`.
+  #   docker compose --profile pi up -d robot
+  # Needs the Pi's USB devices (motor board, lidar) and camera, so it runs privileged with /dev.
+  robot:
+    profiles: ["pi"]
+    build:
+      context: .
+      dockerfile: Dockerfile.robot
+    image: delivery-bot-robot:latest
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    privileged: true
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+    volumes:
+      - /dev:/dev
+      - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
+    command: ["ros2", "launch", "andino_bringup", "andino_robot.launch.py"]
+
+  # Navigation (Nav2 with the HTI map) for the real robot. In the `real` profile, and alone with `nav`.
+  nav:
+    <<: *robot
+    profiles: ["nav", "real"]
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+    command: ["ros2", "launch", "andino_navigation", "bringup.launch.py", "map:=HTI.yaml"]
+
+  # ---- Optional, never started by a plain `docker compose up`. Linux with a screen (X11) only.
+  # Two ways to run, app and chat are part of both:
+  #   Real robot  (laptop): docker compose --profile real up -d   # stack + RViz, no Gazebo
+  #               (Pi)    : docker compose --profile pi up -d robot   # only andino_bringup
+  #   Simulation  (laptop): docker compose --profile sim up -d    # stack + Gazebo (andino_gz, with its own RViz)
+  #   xhost +local:root            # once per login, lets containers draw on your screen
+  rviz:
+    <<: *robot
+    profiles: ["rviz", "real"]
+    restart: "no"
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+      DISPLAY: ${DISPLAY:-:0}
+      QT_X11_NO_MITSHM: "1"
+      LIBGL_ALWAYS_SOFTWARE: ${LIBGL_ALWAYS_SOFTWARE:-0}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
+      - models:/root/.cache/huggingface
+      - ros-logs:/root/.ros
+      - orders:/data
+    command: ["ros2", "launch", "andino_bringup", "rviz.launch.py"]
+
+  gazebo:
+    <<: *robot
+    profiles: ["gazebo", "sim"]
+    restart: "no"
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+      DISPLAY: ${DISPLAY:-:0}
+      QT_X11_NO_MITSHM: "1"
+      LIBGL_ALWAYS_SOFTWARE: ${LIBGL_ALWAYS_SOFTWARE:-0}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
+      - models:/root/.cache/huggingface
+      - ros-logs:/root/.ros
+      - orders:/data
+    command: ["ros2", "launch", "andino_gz", "andino_gz.launch.py", "nav2:=True", "world_name:=office.sdf", "map:=office"]
 
 volumes:
   models:
