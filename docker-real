@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Docker, real mode. Options: --gui (windows in Docker too), --pi (Raspberry Pi drivers only), down.  See README.
+exec "$(dirname "${BASH_SOURCE[0]}")/scripts/compose-mode.sh" real "$@"

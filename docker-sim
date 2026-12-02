@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Docker, sim mode. Options: --gui (windows in Docker too), down.  See README.
+exec "$(dirname "${BASH_SOURCE[0]}")/scripts/compose-mode.sh" sim "$@"

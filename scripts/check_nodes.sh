@@ -28,7 +28,16 @@ PY
   done <<< "$pkgs"
 done
 if [ "${1:-}" = "--running" ]; then
-  nodes=$(ros2 node list 2>/dev/null)
+  # Nodes register a little after the launch starts: wait up to a minute for all of them.
+  for _ in $(seq 1 12); do
+    nodes=$(ros2 node list 2>/dev/null)
+    miss=0
+    for n in rosbridge_websocket web_video_server app_goal_gateway order_logger_node; do
+      echo "$nodes" | grep -q "/$n\$" || miss=1
+    done
+    [ "$miss" = 0 ] && break
+    sleep 5
+  done
   echo "$nodes"
   for n in rosbridge_websocket web_video_server app_goal_gateway order_logger_node; do
     echo "$nodes" | grep -q "/$n\$" && echo "running $n" || { echo "NOT RUNNING $n"; bad=1; }
