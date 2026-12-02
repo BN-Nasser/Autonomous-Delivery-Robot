@@ -271,7 +271,90 @@ cd ws
 docker compose down
 ```
 
-Gazebo and RViz need a screen, so they are not in the container. Use the second path for those.
+RViz and Gazebo need a screen. They are not part of the default start, but they are there as optional services on a Linux desktop:
+
+```bash
+xhost +local:root
+docker compose --profile rviz up rviz        # RViz with the robot view
+docker compose --profile gazebo up gazebo    # Gazebo office world, Nav2 and RViz
+```
+
+If the picture is garbled or the window does not open, add `LIBGL_ALWAYS_SOFTWARE=1` to a `.env` file next to `docker-compose.yml`. On a machine without a screen (a server, an SSH session) these two services cannot show anything.
+
+### Real robot or simulation: four commands
+
+Two modes, each with a Docker command and a native command. The app (phone bridge), the dashboard and the chatbot run in both modes.
+
+| | Real robot | Simulation |
+|---|---|---|
+| **Docker** (nodes, app, chat in containers) | `./docker-real` | `./docker-sim` |
+| **Native** (everything on the laptop, no Docker) | `./real` | `./sim` |
+| Raspberry Pi | `./docker-real --pi` or `ros2 launch andino_bringup andino_robot.launch.py` | not used |
+| RViz / Gazebo | RViz only, never Gazebo | Gazebo + RViz (`andino_gz`) |
+
+**Native, piece by piece.** Every native command loads the same conda environment `delivery-bot` (through `scripts/env.sh`), so you never activate anything by hand. Run the pieces in separate terminals, or use `./real` / `./sim` to start them all in one terminal.
+
+| Piece | Real robot | Simulation |
+|---|---|---|
+| Robot side on the laptop | `./real --stack-only` (RViz + Nav2 with the HTI map) | `./sim --stack-only` (Gazebo + Nav2 + RViz, `andino_gz`) |
+| App (phone bridge + dashboard) | `./app` | `./app` |
+| Chatbot | `./chat` | `./chat` |
+| All of it, one terminal, one Ctrl+C | `./real` | `./sim` |
+
+`./real --gui-only` starts just RViz (no Nav2). Docker `./docker-real` also runs Nav2 in a container; `./docker-real --gui` adds RViz.
+
+**Recommended: Docker for the nodes, RViz and Gazebo on your laptop.** The windows draw best directly on your laptop (full GPU, no X11 forwarding, no `xhost`). So run the Docker command, then open only the windows on the host:
+
+```bash
+./docker-real            # then, in a second terminal:  ./real --gui-only    (RViz)
+./docker-sim             # then, in a second terminal:  ./sim --gui-only     (Gazebo + RViz)
+```
+
+This needs `./install.sh` once (it installs ROS 2 and Gazebo for the windows). The containers and your laptop find each other over DDS (UDP only, host networking). If you do not want ROS on the laptop, add `--gui`: `./docker-real --gui` or `./docker-sim --gui` also run the windows in Docker and draw on your screen through X11 (`xhost +local:root`).
+
+`./docker-real down` and `./docker-sim down` stop everything of a mode. Plain `docker compose up -d` still starts only the stack (bridge, dashboard, chat); the scripts are shortcuts for the compose profiles `real`, `sim` and `pi`.
+
+### Real robot or simulation without Docker
+
+The same two modes, one command each, after `./install.sh`. App (phone bridge, dashboard) and chatbot run in both.
+
+| | Real robot | Simulation |
+|---|---|---|
+| Raspberry Pi | `ros2 launch andino_bringup andino_robot.launch.py` (only this) | not used |
+| Laptop command | `./real` | `./sim` |
+| Starts on the laptop | RViz, `./app`, `./chat` | Gazebo + RViz from `andino_gz` (Nav2, office world), `./app`, `./chat` |
+| Gazebo | not started | started |
+
+`./real` can start the Pi's drivers for you over SSH: `PI_HOST=pi@<pi-ip> ./real` (needs SSH key login and the workspace built in `~/ws` on the Pi). Without `PI_HOST`, start the drivers on the Pi yourself first. `./real --gui-only` and `./sim --gui-only` start only the windows and leave app and chat to Docker. Press Ctrl+C once to stop everything the command started. Logs: `~/.ros/mode-*.log`. Everything under "Real robot" in the Docker section below about network and firewall applies here as well.
+
+### Real robot or simulation with Docker
+
+There are two modes. The app (phone bridge, QR, like detector, order logger), the dashboard and the chatbot run in both.
+
+| | Real robot | Simulation |
+|---|---|---|
+| Raspberry Pi | `andino_bringup` only (motors, lidar, camera, IMU) | not used |
+| Laptop | stack + RViz | stack + `andino_gz` with Gazebo and its own RViz |
+| Gazebo | not started | started |
+| Laptop command | `docker compose --profile real up -d --build` | `docker compose --profile sim up -d --build` |
+
+**Real robot.**
+1. Put the Pi and the laptop on the same network (same router, same subnet). Wi-Fi with client isolation turned on will block them from seeing each other.
+2. Use the same `ROS_DOMAIN_ID` on both. The default is 0. To change it on the laptop, put `ROS_DOMAIN_ID=7` in a `.env` file next to `docker-compose.yml`, and set the same value on the Pi.
+3. On the Pi, start the drivers. Either natively (`cd ws && ros2 launch andino_bringup andino_robot.launch.py`), or from this repository with Docker (the image holds only the four robot packages; on an arm64 Pi it builds on the Pi itself):
+   ```bash
+   docker compose --profile pi up -d --build robot
+   ```
+4. On the laptop: `xhost +local:root` once, then `docker compose --profile real up -d --build`. This starts the bridge, the dashboard, the chatbot and RViz. No Gazebo.
+5. Every container here talks DDS over UDP only (`docker/fastdds-udp.xml`, set through `FASTRTPS_DEFAULT_PROFILES_FILE`), the same way a Pi on another machine does. Containers on the laptop, RViz and the Pi therefore all see each other. ROS 2 finds the Pi by multicast, so the router and the laptop firewall must allow UDP multicast and UDP ports 7400 to 7500. On Ubuntu with ufw: `sudo ufw allow from 192.168.0.0/16` (use your own subnet).
+
+If the laptop does not see the Pi: run `ros2 node list` on the Pi and then in a container with `docker compose exec bridge /usr/local/bin/entrypoint.sh ros2 node list`; compare `ROS_DOMAIN_ID` on both; check the firewall; try a wired connection.
+
+**Simulation.** On the laptop: `xhost +local:root` once, then `docker compose --profile sim up -d --build`. This starts the stack and `andino_gz` (Gazebo, Nav2 and RViz in one launch, office world). Nothing runs on the Pi.
+
+`docker compose up -d` alone still starts only the stack (bridge, dashboard, chat). Stop everything of a mode with `docker compose --profile real down` (or `--profile sim`).
+
+The Docker tests on GitHub check that a second container on the same host (default settings) finds the stack's nodes and exchanges messages with it, that the Pi container's nodes are visible to the laptop stack, and that RViz and Gazebo start from these services on a virtual screen. They cannot check a real network, the Pi, the motors, the camera or a real screen.
 
 **Using an NVIDIA GPU with Docker.** The default image runs the chatbot on the CPU. For a GPU you need the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host. Then use the GPU file in place of the plain commands:
 
@@ -279,6 +362,11 @@ Gazebo and RViz need a screen, so they are not in the container. Use the second 
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile setup run --rm models
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 ```
+
+### Versions and ports
+
+- **Every Python package is pinned.** `requirements.txt` lists the packages the project uses with exact versions. `requirements.lock` lists every package that gets installed, including the ones those packages need, and `install.sh` uses it so pip cannot pick another version. The ROS build tools are pinned the same way in `requirements-build.txt`. To update: change a version in `requirements.txt`, then run the `uv pip compile` command written at the top of `requirements.lock`. The optional `--with-xtts` packages (`requirements-xtts.txt`) are not locked, because the TTS package asks for an older numpy than the rest of the project; use that option only if you need the Coqui voice.
+- **Ports.** Defaults: 9090 (phone bridge, `ROSBRIDGE_PORT`), 8080 (video, `WEB_VIDEO_PORT`), 8502 (dashboard, `DASHBOARD_PORT`), 8503 (second dashboard window opened by `app.launch.py`, `LAUNCH_DASHBOARD_PORT`), 8070 (map, `MAP_HTTP_PORT`). `./app` takes the ports it needs: if another program already holds the rosbridge port (9090) or the video port (8080), `./app` stops it, prints its pid and command, and then uses the port. To keep that program running, start `./app` on other ports, for example `ROSBRIDGE_PORT=9091 ./app`.
 
 ### Install without Docker
 
