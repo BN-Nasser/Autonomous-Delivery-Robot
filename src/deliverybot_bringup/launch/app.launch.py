@@ -160,7 +160,7 @@ def generate_launch_description():
             cmd=[
                 'python3', '-m', 'streamlit', 'run', 
                 os.path.join(os.environ['HOME'], 'ws/src/App/order_logger/dashboard/dashboard.py'),
-                '--server.port', '8501',
+                '--server.port', os.environ.get('LAUNCH_DASHBOARD_PORT', '8503'),  # not streamlit's default port, which is often taken
                 '--server.headless', 'false'
             ],
             cwd=os.path.join(os.environ['HOME'], 'ws/src/App/order_logger/dashboard'),
