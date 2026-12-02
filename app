@@ -1,15 +1,33 @@
 #!/usr/bin/env bash
 
-# ---------- Kill stale rosbridge port FIRST ----------
-echo "⚙️  Killing any process on port 9090..."
-{ fuser -k 9090/tcp || sudo -n fuser -k 9090/tcp; } 2>/dev/null || true
-sleep 0.5
+# ---------- Take the ports this stack needs ----------
+# If something already holds a port ./app needs, it is stopped (and printed, so nothing vanishes
+# silently) and ./app takes the port. Ports can be changed: ROSBRIDGE_PORT, WEB_VIDEO_PORT.
+ROSBRIDGE_PORT=${ROSBRIDGE_PORT:-9090}
+WEB_VIDEO_PORT=${WEB_VIDEO_PORT:-8080}
+free_port() {
+  local port="$1" pids pid name
+  pids="$( { fuser "${port}/tcp" 2>/dev/null || true; } | tr -s ' ' '\n' | grep -E '^[0-9]+$' || true)"
+  [[ -z "${pids}" ]] && return 0
+  for pid in ${pids}; do
+    name="$(ps -o args= -p "${pid}" 2>/dev/null | cut -c1-100 || true)"
+    echo "⚙️  Port ${port} is in use by pid ${pid} (${name:-unknown}). Stopping it so ./app can use the port."
+    kill "${pid}" 2>/dev/null || sudo -n kill "${pid}" 2>/dev/null || true
+  done
+  for _ in 1 2 3 4 5 6; do
+    sleep 0.5
+    [[ -z "$( { fuser "${port}/tcp" 2>/dev/null || true; } | tr -d ' ')" ]] && return 0
+  done
+  for pid in ${pids}; do kill -9 "${pid}" 2>/dev/null || sudo -n kill -9 "${pid}" 2>/dev/null || true; done
+  sleep 0.5
+}
+free_port "${ROSBRIDGE_PORT}"
+free_port "${WEB_VIDEO_PORT}"
 
 set -e  # don't use -u to avoid ROS env var issues
 
 # ---------- Portable defaults ----------
 PKG=${PKG:-deliverybot_bringup}
-ROSBRIDGE_PORT=${ROSBRIDGE_PORT:-9090}
 WEB_VIDEO_PORT=${WEB_VIDEO_PORT:-8080}
 DASHBOARD_PORT=${DASHBOARD_PORT:-8502}
 START_SLAM=${START_SLAM:-false}

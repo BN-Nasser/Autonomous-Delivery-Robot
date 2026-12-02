@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Real robot: RViz, app and chatbot on this laptop. The Raspberry Pi runs only andino_bringup.
+# Optional: PI_HOST=pi@<pi-ip> ./real  also starts the Pi drivers over SSH.
+exec "$(dirname "${BASH_SOURCE[0]}")/scripts/mode.sh" real "$@"
