@@ -82,7 +82,7 @@ install_miniconda() {
   local arch tmp
   case "$(uname -m)" in x86_64) arch=x86_64 ;; aarch64) arch=aarch64 ;; *) die "unsupported architecture $(uname -m) for Miniconda" ;; esac
   tmp="$(mktemp -d)"
-  curl -fsSL "https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-$arch.sh" -o "$tmp/miniconda.sh" \
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://repo.anaconda.com/miniconda/Miniconda3-py310_24.9.2-0-Linux-$arch.sh" -o "$tmp/miniconda.sh" \
     || die "could not download Miniconda. Install conda yourself (https://docs.conda.io/en/latest/miniconda.html) and run ./install.sh again."
   bash "$tmp/miniconda.sh" -b -p "$HOME/miniconda3"
   rm -rf "$tmp"
@@ -371,7 +371,7 @@ else
   "$CONDA" create -y -n "$ENV_NAME" --override-channels -c conda-forge python=3.10 pip
 fi
 printf 'DB_CONDA_BASE=%q\nDB_ENV_DIR=%q\n' "$CONDA_BASE" "$ENV_DIR" > "$ENV_FILE"
-REQ_FILES=(requirements.txt)
+REQ_FILES=(requirements.txt requirements.lock requirements-build.txt)
 [ "$WITH_XTTS" -eq 1 ] && REQ_FILES+=(requirements-xtts.txt)
 PY_HASH="$(hash_of "${REQ_FILES[@]}")"
 if stamp_ok pip "$PY_HASH" && [ -f "$ENV_DIR/.deps-ok" ]; then
@@ -379,10 +379,13 @@ if stamp_ok pip "$PY_HASH" && [ -f "$ENV_DIR/.deps-ok" ]; then
 else
   # ROS Humble expects setuptools 58.x for ament_python packages. The ROS build
   # tools are installed here too, so colcon and the nodes use the same Python.
-  "$VPY" -m pip install --upgrade pip "setuptools==58.2.0" wheel
-  "$VPY" -m pip install colcon-common-extensions catkin_pkg lark
-  pip_args=(-r requirements.txt)
-  [ "$WITH_XTTS" -eq 1 ] && pip_args+=(-r requirements-xtts.txt)
+  # Everything is pinned: requirements.lock lists every package (and its version) of this install,
+  # so pip cannot pick a different version of anything, including the ROS build tools.
+  "$VPY" -m pip install --upgrade "pip==26.3" "setuptools==58.2.0" "wheel==0.48.0"
+  "$VPY" -m pip install -r requirements-build.txt -c requirements.lock
+  pip_args=(-r requirements.txt -c requirements.lock)
+  # The optional XTTS packages bring their own numpy/torch pins, so the lock file is not applied to them.
+  [ "$WITH_XTTS" -eq 1 ] && pip_args=(-r requirements.txt -r requirements-xtts.txt)
   "$VPY" -m pip install "${pip_args[@]}"
   touch "$ENV_DIR/.deps-ok"
   stamp_set pip "$PY_HASH"
