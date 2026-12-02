@@ -51,9 +51,10 @@ README are new. Besides those, these existing files were touched, and why:
 
 | File | Change | Behavior difference |
 | --- | --- | --- |
-| `app` | Loads the private conda environment; the dashboard now starts before `ros2 launch` (it used to start after it, which only happens when the launch exits); no more `pip install` at startup; `sudo` is optional when freeing port 9090 | Same nodes and ports. The dashboard is up while the stack runs. |
-| `chat` | Loads the private conda environment; the chatbot launch now gets Ctrl+C (background jobs in a script ignore it, which left the chatbot and the model running after you stopped `./chat`) | Stopping `./chat` really stops the chatbot |
+| `app` | Loads the private conda environment; the dashboard now starts before `ros2 launch` (it used to start after it, which only happens when the launch exits); no more `pip install` at startup; `sudo` is optional when freeing port 9090; `START_DASHBOARD=false` skips the dashboard (used by the Docker `bridge` service, default is on) | Same nodes and ports. The dashboard is up while the stack runs. |
+| `chat` | Loads the private conda environment; the chatbot launch now gets Ctrl+C (background jobs in a script ignore it, which left the chatbot and the model running after you stopped `./chat`); `SKIP_CHAT_BRIDGE=1` skips `chat_bridge` when another container already runs it (default off) | Stopping `./chat` really stops the chatbot |
 | `~/ws` | `install.sh` links `~/ws` to your clone if `~/ws` does not exist (the project reads files from `~/ws/src/App/...`) | Works wherever you cloned it |
+| `Dockerfile` | In the image, `delivery_log.csv` is a link to the `/data` volume so the order logger (in `bridge`) and the dashboard (in `dashboard`) share one file | Same file, same content, just shared between containers |
 | `install_deps.sh` | Now just calls `install.sh` | Old script no longer installs things by itself |
 | `requirements.txt` | Pinned to the versions llama_ros needs; `torch` and `TTS` moved to `requirements-xtts.txt` (`./install.sh --with-xtts`) | Coqui XTTS voice is optional now, Piper is the default voice |
 | `llama_cpp_vendor/CMakeLists.txt` | CUDA was forced on; now on when the CUDA Toolkit is found (or `-DDELIVERYBOT_CUDA=ON`), off otherwise | Same on a GPU machine, builds on a CPU machine |
@@ -260,10 +261,10 @@ Log out and back in once so the group change applies. Then:
 git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
 cd ws
 docker compose --profile setup run --rm models
-docker compose up --build app chat
+docker compose up -d --build
 ```
 
-The third command builds the image and downloads the chatbot models once (about 2.7 GB, kept in a Docker volume). The last command starts the mobile bridge, the dashboard and the chatbot. Stop everything with `Ctrl+C`, or from another terminal:
+The third command downloads the chatbot models once (about 2.7 GB, kept in a Docker volume). The last command builds the image and starts everything as three services: `bridge` (the phone connection and the robot-side nodes), `dashboard` (the order dashboard on port 8502) and `chat` (the chatbot). They share one network and one order log, so nothing else needs setting up. Watch the output with `docker compose logs -f`. Stop everything with:
 
 ```bash
 cd ws
@@ -276,7 +277,7 @@ Gazebo and RViz need a screen, so they are not in the container. Use the second 
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile setup run --rm models
-docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build app chat
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 ```
 
 ### Install without Docker
