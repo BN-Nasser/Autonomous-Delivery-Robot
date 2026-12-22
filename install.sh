@@ -549,7 +549,7 @@ else
   if [ -f "$ROOT/environment.yml" ] && [ "$ENV_NAME" = "delivery-bot" ]; then
     "$CONDA" env create -y -f "$ROOT/environment.yml"
   else
-    "$CONDA" create -y -n "$ENV_NAME" --override-channels -c conda-forge python=3.10.22 pip=26.3
+    "$CONDA" create -y -n "$ENV_NAME" --override-channels -c conda-forge python=3.10.22 pip=26.2.1
   fi
 fi
 printf 'DB_CONDA_BASE=%q\nDB_ENV_DIR=%q\n' "$CONDA_BASE" "$ENV_DIR" > "$ENV_FILE"
@@ -563,7 +563,7 @@ else
   # Everything is pinned in the one requirements.txt: every package of this
   # install, direct and transitive, with its exact version, including the
   # ROS build tools, so pip cannot pick a different version of anything.
-  "$VPY" -m pip install --upgrade "pip==26.3" "setuptools==58.2.0" "wheel==0.48.0"
+  "$VPY" -m pip install --upgrade "pip==26.2.1" "setuptools==58.2.0" "wheel==0.48.0"
   "$VPY" -m pip install -r requirements.txt
   touch "$ENV_DIR/.deps-ok"
   stamp_set pip "$PY_HASH"
@@ -584,9 +584,9 @@ if [ "$WITH_XTTS" -eq 1 ]; then
     ok "already installed for the current requirements-xtts"
   else
     if [ ! -x "$XTTS_PY" ]; then
-      "$CONDA" create -y -n delivery-bot-xtts --override-channels -c conda-forge python=3.10.22 pip=26.3
+      "$CONDA" create -y -n delivery-bot-xtts --override-channels -c conda-forge python=3.10.22 pip=26.2.1
     fi
-    "$XTTS_PY" -m pip install --upgrade "pip==26.3" "setuptools==69.5.1" "wheel==0.48.0"
+    "$XTTS_PY" -m pip install --upgrade "pip==26.2.1" "setuptools==69.5.1" "wheel==0.48.0"
     "$XTTS_PY" -m pip install -r requirements-xtts.txt
     stamp_set xtts "$XTTS_HASH"
   fi
