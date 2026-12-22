@@ -13,17 +13,11 @@ COPY src/andino/andino_control src/andino/andino_control
 COPY src/andino/andino_description src/andino/andino_description
 COPY src/andino/andino_bringup src/andino/andino_bringup
 
-RUN for i in 1 2 3 4 5; do rm -rf /var/lib/apt/lists/*; apt-get -o Acquire::Retries=5 update && break; echo "apt index not consistent (mirror sync), retry $i"; sleep 15; done \
- && for i in 1 2 3 4 5; do apt-get install -y --no-install-recommends build-essential libtinyxml2-dev ros-humble-tinyxml2-vendor python3-rosdep python3-colcon-common-extensions && break || { echo "apt install retry $i"; apt-get -o Acquire::Retries=5 update; sleep 15; }; done \
- && test -f /usr/include/tinyxml2.h \
- && ln -sf /usr/lib/$(gcc -dumpmachine)/libtinyxml2.so /usr/lib/libtinyxml2.so \
- && test -e /usr/lib/libtinyxml2.so \
- && ( [ -f /etc/ros/rosdep/sources.list.d/20-default.list ] || rosdep init ) \
- && for i in 1 2 3 4 5; do rosdep update && break || sleep 15; done \
- && rosdep install --from-paths src --ignore-src -r -y \
- && apt-get install -y --no-install-recommends ros-humble-imu-filter-madgwick ros-humble-robot-localization \
- && ( apt-get install -y --no-install-recommends ros-humble-camera-ros || echo "NOTE: ros-humble-camera-ros is not available for this architecture; the Pi camera node will not start" ) \
- && rm -rf /var/lib/apt/lists/*
+RUN set -x; for i in 1 2 3 4 5; do rm -rf /var/lib/apt/lists/*; apt-get -o Acquire::Retries=5 update && break; sleep 15; done
+RUN set -x; for i in 1 2 3 4 5; do apt-get install -y --no-install-recommends build-essential libtinyxml2-dev ros-humble-tinyxml2-vendor python3-rosdep python3-colcon-common-extensions && break || { apt-get -o Acquire::Retries=5 update; sleep 15; }; done; dpkg -l libtinyxml2-dev ros-humble-tinyxml2-vendor; ls -l /usr/include/tinyxml2.h /usr/lib/$(gcc -dumpmachine)/libtinyxml2.so
+RUN set -x; ln -sf /usr/lib/$(gcc -dumpmachine)/libtinyxml2.so /usr/lib/libtinyxml2.so && test -e /usr/lib/libtinyxml2.so
+RUN set -x; ( [ -f /etc/ros/rosdep/sources.list.d/20-default.list ] || rosdep init ) && for i in 1 2 3 4 5; do rosdep update && break || sleep 15; done && rosdep install --from-paths src --ignore-src -r -y
+RUN set -x; apt-get install -y --no-install-recommends ros-humble-imu-filter-madgwick ros-humble-robot-localization && ( apt-get install -y --no-install-recommends ros-humble-camera-ros || echo "NOTE: ros-humble-camera-ros is not available for this architecture; the Pi camera node will not start" ) && rm -rf /var/lib/apt/lists/*
 
 RUN . /opt/ros/humble/setup.sh \
  && colcon build --symlink-install --packages-up-to andino_bringup --cmake-args -DTINYXML2_LIBRARY=/usr/lib/libtinyxml2.so -DTINYXML2_INCLUDE_DIR=/usr/include
