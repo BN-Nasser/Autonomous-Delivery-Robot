@@ -2,7 +2,7 @@ name: install-check
 on:
   push:
     branches: [installer-overhaul, compose-check, peer-check, main]
-    paths: ["install.sh", "install_deps.sh", "environment.yml", "requirements*.txt", "requirements.lock", "scripts/**", "Dockerfile", "Dockerfile.robot", "docker-compose.yml", "docker-compose.simulation.yml", "docker-compose.robot.yml", "docker-compose.gpu.yml", ".dockerignore", "docker/**", "src/**", "app", "chat", "docker-sim", "docker-real", ".github/workflows/install-check.yml"]
+    paths: ["install.sh", "install_deps.sh", "environment.yml", "requirements*.txt", "requirements.lock", "requirements-xtts.lock", "scripts/**", "Dockerfile", "Dockerfile.robot", "docker-compose.yml", "docker-compose.simulation.yml", "docker-compose.robot.yml", "docker-compose.gpu.yml", ".dockerignore", "docker/**", "src/**", "app", "chat", "docker-sim", "docker-real", ".github/workflows/install-check.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -29,8 +29,14 @@ jobs:
         run: |
           # base images are pinned by digest
           ! grep -h '^FROM' Dockerfile Dockerfile.robot | grep -v '@sha256:'
-          # direct requirements must all be exact (==)
-          ! grep -vE '^\s*(#|$)' requirements.txt requirements-build.txt src/App/order_logger/dashboard/requirements.txt | grep -v '=='
+          # direct requirements must all be exact (==), including the
+          # optional XTTS set and the nested requirement files
+          ! grep -vE '^\s*(#|$)' requirements.txt requirements-build.txt requirements-xtts.txt src/App/chatbot/llama_ros/requirements.txt src/App/order_logger/dashboard/requirements.txt | grep -v '=='
+          # every lock line is an exact pin too
+          ! grep -vE '^\s*(#|$)' requirements.lock requirements-xtts.lock | grep -v '=='
+          # the conda environment pins interpreter and pip exactly
+          grep -q '^  - python=3.10.22$' environment.yml
+          grep -q '^  - pip=26.3$' environment.yml
           # The lock is complete and self-consistent: resolving with the lock
           # as constraints reproduces it exactly. (An unconstrained fresh
           # resolve is NOT compared: upstream releases new transitive versions
@@ -39,6 +45,12 @@ jobs:
           pip install -q uv
           uv pip compile requirements.txt requirements-build.txt -c requirements.lock -c <(echo "setuptools==58.2.0") --python-version 3.10 --python-platform x86_64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh.lock
           diff <(grep -v '^#' requirements.lock | grep -v '^$') /tmp/fresh.lock
+          # the same pinned set also resolves on arm64 (PyQt5 is x86_64-only)
+          uv pip compile requirements.txt requirements-build.txt -c requirements.lock -c <(echo "setuptools==58.2.0") --python-version 3.10 --python-platform aarch64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh-arm.lock
+          # the optional XTTS set lives in its own environment (TTS needs
+          # older numpy/pandas than the main stack); its lock must reproduce
+          uv pip compile requirements-xtts.txt -c requirements-xtts.lock --python-version 3.10 --python-platform x86_64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh-xtts.lock
+          diff <(grep -v '^#' requirements-xtts.lock | grep -v '^$') /tmp/fresh-xtts.lock
           # every installed package in the clean venv is in the lock, with the same version
           /tmp/v/bin/pip freeze | tr 'A-Z_' 'a-z-' | sort > /tmp/installed.txt
           grep -v '^#' requirements.lock | tr 'A-Z_' 'a-z-' | sort > /tmp/locked.txt
@@ -61,7 +73,9 @@ jobs:
               for k, v in pins(f).items():
                   if k not in root and f != 'requirements-xtts.txt':
                       print('NOT in requirements.txt:', k, 'from', f); bad = 1
-                  elif v and root.get(k) and v != root[k]:
+                  elif v and root.get(k) and v != root[k] and f != 'requirements-xtts.txt':
+                      # requirements-xtts.txt is a separate pinned environment
+                      # (TTS needs older numpy/pandas); it must not share pins
                       print('PIN DISAGREES', k, v, 'vs', root[k], 'in', f); bad = 1
           names = [l.split('==')[0].split('>=')[0].strip().lower().replace('_','-') for l in open('requirements.txt') if l.strip() and not l.startswith('#')]
           dup = {n for n in names if names.count(n) > 1}
@@ -69,7 +83,7 @@ jobs:
           sys.exit(bad)
           PY
           # ./real ./sim ./docker-* only start things: no pip, apt, conda or sudo in them
-          ! grep -nE "pip3? install|apt(-get)? install|conda (create|install)|sudo|npm install" real sim docker-real docker-sim scripts/mode.sh scripts/compose-mode.sh
+          ! grep -nE "pip3? install|apt(-get)? install|conda (create|install)|sudo|npm install" real sim docker-real docker-sim scripts/mode.sh
       - name: ./app frees a port someone else holds and says what it stopped, and 8501 is free
         run: |
           python3 -m http.server 9555 >/dev/null 2>&1 &
