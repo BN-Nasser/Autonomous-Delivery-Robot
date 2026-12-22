@@ -2,7 +2,7 @@ name: install-check
 on:
   push:
     branches: [installer-overhaul, compose-check, peer-check, main]
-    paths: ["install.sh", "install_deps.sh", "environment.yml", "requirements*.txt", "scripts/**", "Dockerfile", "Dockerfile.robot", "docker-compose.yml", "docker-compose.simulation.yml", "docker-compose.robot.yml", "docker-compose.gpu.yml", ".dockerignore", "docker/**", "src/**", "app", "chat", "docker-sim", "docker-real", ".github/workflows/install-check.yml"]
+    paths: ["install.sh", "install_deps.sh", "environment.yml", "requirements*.txt", "scripts/**", "Dockerfile", "Dockerfile.robot", "docker-compose.yml", "docker-compose.simulation.yml", "docker-compose.robot.yml", "docker-compose.gpu.yml", ".dockerignore", "docker/**", "src/**", "app", "chat", "docker-sim", "docker-real", "VERSION", "README.md", ".github/workflows/install-check.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -14,6 +14,11 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: VERSION is a semantic version
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          echo "release version: $version"
       - name: Shell syntax and lint
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
@@ -147,6 +152,10 @@ jobs:
           docker compose -f docker-compose.simulation.yml --profile gui config -q
           docker compose -f docker-compose.robot.yml --profile gui --profile pi config -q
           docker compose -f docker-compose.simulation.yml -f docker-compose.gpu.yml config -q
+          docker compose -f docker-compose.simulation.yml config | grep -q 'image: bnnasser/delivery-bot:latest'
+          DELIVERYBOT_VERSION="$(cat VERSION)" docker compose -f docker-compose.simulation.yml config | grep -q "image: bnnasser/delivery-bot:$(cat VERSION)"
+          DELIVERYBOT_VERSION="$(cat VERSION)" docker compose -f docker-compose.robot.yml --profile pi config | grep -q "image: bnnasser/delivery-bot-robot:$(cat VERSION)"
+          DELIVERYBOT_GPU_TAG="gpu-$(cat VERSION)" docker compose -f docker-compose.simulation.yml -f docker-compose.gpu.yml config | grep -q "image: bnnasser/delivery-bot:gpu-$(cat VERSION)"
 
   ros-build:
     needs: scripts-and-python
