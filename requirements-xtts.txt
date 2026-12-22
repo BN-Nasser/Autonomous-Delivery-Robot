@@ -1,7 +1,15 @@
 # OPTIONAL: Coqui XTTS voice (only the `coqui_tts_node` executable uses it;
 # the default chatbot launch uses Piper, so the normal install does not need this).
 # Heavy: pulls torch. Install with:  ./install.sh --with-xtts
-# Note: TTS needs a Python build toolchain (pyworld compiles from source).
-numpy>=1.22.4,<2.0.0
-torch
-TTS
+#
+# This set CANNOT share the main environment: on Python 3.10, TTS==0.22.0
+# requires numpy==1.22.0 and pandas<2.0, while the main stack is pinned to
+# numpy==1.26.4 and pandas==2.3.3 - one resolver pass would always conflict.
+# install.sh therefore installs these exact versions, constrained by
+# requirements-xtts.lock (every transitive package pinned too), into a
+# separate conda environment named delivery-bot-xtts, and coqui_tts_node
+# runs xtts_service.py with that environment's Python.
+numpy==1.22.0
+torch==2.5.1
+torchaudio==2.5.1
+TTS==0.22.0
