@@ -2,7 +2,8 @@
 
 <div align="center">
   <img src="https://img.shields.io/badge/ROS2-Humble-22314E?style=for-the-badge&logo=ros&logoColor=white" />
-  <img src="https://img.shields.io/badge/Gazebo-Fortress-FF6F00?style=for-the-badge&logo=gazebo&logoColor=white" />
+  <img src="https://img.shields.io/badge/Gazebo-Fortress_(Ignition_6)-FF6F00?style=for-the-badge&logo=gazebo&logoColor=white" />
+  <img src="https://img.shields.io/badge/RViz2-22314E?style=for-the-badge&logo=ros&logoColor=white" />
   <img src="https://img.shields.io/badge/Android-Native-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
   <img src="https://img.shields.io/badge/AI-YOLOv8-00FFFF?style=for-the-badge&logo=yolo&logoColor=black" />
   <img src="https://img.shields.io/badge/Python-3.10-3776AB?style=for-the-badge&logo=python&logoColor=white" />
@@ -24,32 +25,9 @@
   <sub>Mechanical design preview (SolidWorks). Click the animation to watch the full demo on LinkedIn.</sub>
 </p>
 
-## SolidWorks CAD Files
-
-<div align="center">
-  <a href="https://drive.google.com/drive/folders/1C4TrJgiFnbu7Z-GOPsxLilURMZpIFJ6u?usp=sharing">
-    <img src="https://img.shields.io/badge/SolidWorks-CAD_Files_(Google_Drive)-DA291C?style=for-the-badge&logo=dassaultsystemes&logoColor=white" alt="SolidWorks CAD Files - Google Drive" />
-  </a>
-  <br />
-  <sub>The complete mechanical design of the robot in native SolidWorks format. No sign-in needed: anyone with the link can view and download it.</sub>
-</div>
-
-The full **SolidWorks version of the robot** - the mechanical design previewed in the animation above - is hosted on Google Drive as a single ZIP archive (~52 MB):
-
-*   **Native SolidWorks models**: the complete mechanical design of the robot, ready to open, inspect, and edit in SolidWorks.
-*   **Design reference**: study the physical structure that the ROS 2 software stack and the `andino_description` model were built around.
-*   **Build your own**: adapt the models for 3D printing, laser cutting, or machining a replica of the robot.
-
-**[Open the SolidWorks CAD files on Google Drive](https://drive.google.com/drive/folders/1C4TrJgiFnbu7Z-GOPsxLilURMZpIFJ6u?usp=sharing)**
-
----
-
 ## Start in one command
 
 <div align="center">
-  <img src="https://img.shields.io/badge/ROS_2-Humble-22314E?style=for-the-badge&logo=ros&logoColor=white" alt="ROS 2 Humble" />
-  <img src="https://img.shields.io/badge/Gazebo-Fortress_(Ignition_6)-FF6F00?style=for-the-badge&logo=gazebo&logoColor=white" alt="Gazebo Fortress" />
-  <img src="https://img.shields.io/badge/RViz2-22314E?style=for-the-badge&logo=ros&logoColor=white" alt="RViz2" />
   <a href="https://hub.docker.com/r/bnnasser/delivery-bot"><img src="https://img.shields.io/badge/Docker_Hub-bnnasser%2Fdelivery--bot-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Hub" /></a>
   <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/install-check.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/install-check.yml/badge.svg" alt="Install checks" /></a>
   <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml/badge.svg" alt="Docker images" /></a>
@@ -137,9 +115,11 @@ tags and moves `latest` (and `simulation` / `robot` / `gpu`) to them.
 - [Usage Guide](#usage-guide)
 - [Repository Structure](#repository-structure)
 - [Technical Details](#technical-details)
+- [Troubleshooting](#troubleshooting)
 - [Future Improvements](#future-improvements)
 - [Contributors](#contributors)
 - [Acknowledgments](#acknowledgments)
+- [License](#license)
 
 ---
 
@@ -148,6 +128,26 @@ tags and moves `latest` (and `simulation` / `robot` / `gpu`) to them.
 The **Autonomous Delivery Robot System** is a sophisticated mechatronics project designed to automate indoor logistics (labs, offices, cafeterias). Built upon the **Andino** robot platform and powered by **ROS 2 Humble**, this system features a fully autonomous navigation stack, a dedicated **Android mobile application** for control and ordering, and an intelligent **AI interaction layer** that uses Computer Vision to verify recipients and confirm successful deliveries via natural hand gestures.
 
 Watch the full project demo on [LinkedIn](https://lnkd.in/p/ejVc_kCz).
+
+---
+
+## SolidWorks CAD Files
+
+<div align="center">
+  <a href="https://drive.google.com/drive/folders/1C4TrJgiFnbu7Z-GOPsxLilURMZpIFJ6u?usp=sharing">
+    <img src="https://img.shields.io/badge/SolidWorks-CAD_Files_(Google_Drive)-DA291C?style=for-the-badge&logo=dassaultsystemes&logoColor=white" alt="SolidWorks CAD Files - Google Drive" />
+  </a>
+  <br />
+  <sub>The complete mechanical design of the robot in native SolidWorks format. No sign-in needed: anyone with the link can view and download it.</sub>
+</div>
+
+The full **SolidWorks version of the robot** - the mechanical design previewed in the animation above - is hosted on Google Drive as a single ZIP archive (~52 MB):
+
+*   **Native SolidWorks models**: the complete mechanical design of the robot, ready to open, inspect, and edit in SolidWorks.
+*   **Design reference**: study the physical structure that the ROS 2 software stack and the `andino_description` model were built around.
+*   **Build your own**: adapt the models for 3D printing, laser cutting, or machining a replica of the robot.
+
+**[Open the SolidWorks CAD files on Google Drive](https://drive.google.com/drive/folders/1C4TrJgiFnbu7Z-GOPsxLilURMZpIFJ6u?usp=sharing)**
 
 ---
 
@@ -183,7 +183,8 @@ The project is divided into three main layers:
     *   **The Parts (Links)**: It lists every physical piece, like the chassis (body), left wheel, right wheel, and camera.
     *   **The Movement (Joints)**: It defines how these parts connect and move. For example, it specifies that the "Wheels" can spin around an axle, but the "Camera" is stuck firmly to the chassis.
     *   **The Logic (Transforms)**: This allows the robot to know math like: *"If my camera sees a door 1 meter away, and my camera is 10cm in front of my wheels, then my wheels are 1.1 meters away from the door."* Without this, autonomous navigation is impossible.
-*   **`navigation_configs`**: Nav2 parameters, behavior trees, and maps.
+*   **`andino_navigation` / `andino_slam`**: Nav2 parameters, behavior trees, SLAM, and maps.
+*   **`andino_bringup` / `andino_base` / `andino_control` / `andino_firmware`**: robot drivers, base control, and hardware interfaces.
 *   **`deliverybot_bringup`**: Launch files to start the entire stack.
 
 #### Andino Package Architecture
@@ -192,7 +193,7 @@ The project is divided into three main layers:
   <img src="docs/assets/andino-architecture.svg" alt="Andino robot stack architecture diagram" width="760">
 </p>
 
-### 2. AI & Application Layer
+### 2. AI & Application Layer (`src/App/`)
 *   **`yolo_like_detector`**: Python node running the specific gesture recognition model.
 *   **`qr_verification`**: Handles camera input for QR decoding and validation.
 *   **`map_info`**: Manages map metadata for the application.
@@ -275,20 +276,19 @@ A real-time **analytics dashboard** built with **Streamlit** that automatically 
 
 | Package | Version | Purpose |
 | :--- | :--- | :--- |
-| `streamlit` | Latest | Web dashboard framework |
-| `pandas` | Latest | Data manipulation and analysis |
-| `plotly` | Latest | Interactive charts and graphs |
-| `matplotlib` | Latest | Static chart generation for PDF |
-| `fpdf` | Latest | PDF report generation |
-| `jinja2` | Latest | Template rendering |
+| `streamlit` | 1.65.0 | Web dashboard framework |
+| `pandas` | 2.3.3 | Data manipulation and analysis |
+| `plotly` | 7.2.0 | Interactive charts and graphs |
+| `matplotlib` | 3.10.7 | Static chart generation for PDF |
+| `fpdf` | 1.7.2 | PDF report generation |
+| `jinja2` | 3.1.6 | Template rendering |
 
-### Dashboard Screenshots
+### Dashboard Layout
 
 The dashboard displays:
 - **Header**: Robot logo and title "Autonomous Delivery Dashboard"
 - **Sidebar**: Time period filters (Today, Last Week, Last Month, Custom Range)
 - **Main Panel**: 4 KPI cards → Time series chart → Pie chart → Busy hours analysis → Data table
-<!-- TODO: add screenshots to docs/ and reference them here -->
 
 ---
 
@@ -298,9 +298,9 @@ There are two ways to run the robot software on your laptop. Pick one.
 
 | | Docker | Without Docker |
 | :--- | :--- | :--- |
-| Works on | Any Linux machine with Docker | Ubuntu 22.04 only |
-| You need | Docker and Docker Compose | Nothing else, the installer adds ROS 2 Humble |
-| Good for | Running the app bridge, dashboard and chatbot | Everything, including Gazebo and RViz on your screen |
+| Works on | Linux (host networking); Docker is installed for you on Ubuntu/Debian | Ubuntu 22.04 only |
+| You need | Nothing on Ubuntu/Debian (the installer adds Docker); Docker + Compose on other Linux | Nothing else, the installer adds ROS 2 Humble and Conda |
+| Good for | Everything, including Gazebo and RViz through X11 (`--gui`) | Everything, with Gazebo and RViz drawn directly on your screen |
 
 The Android app connects to `ws://<your-laptop-ip>:9090` and the dashboard is at `http://<your-laptop-ip>:8502`.
 
@@ -323,8 +323,8 @@ cd ws
 ./install.sh --docker-sim
 ```
 
-On any system that is not Ubuntu 22.04, plain `./install.sh` does the same
-thing by itself. The images are pulled from Docker Hub
+Plain `./install.sh` asks you to choose Docker or Conda first, then
+simulation or real robot; `--docker-sim` above skips the questions. The images are pulled from Docker Hub
 (`bnnasser/delivery-bot`), so nothing is built on your machine and Conda is
 not downloaded. Everything starts as three services: `bridge` (the phone
 connection and the robot-side nodes), `dashboard` (the order dashboard on
@@ -354,7 +354,7 @@ xhost +local:root
 ./docker-real --gui    # RViz with the robot view (real robot mode)
 ```
 
-If the picture is garbled or the window does not open, add `LIBGL_ALWAYS_SOFTWARE=1` to a `.env` file next to `docker-compose.yml`. On a machine without a screen (a server, an SSH session) these two services cannot show anything.
+If the picture is garbled or the window does not open, add `LIBGL_ALWAYS_SOFTWARE=1` to a `.env` file in the repository root, next to the Compose files. On a machine without a screen (a server, an SSH session) these two services cannot show anything.
 
 ### Real robot or simulation: four commands
 
@@ -415,8 +415,8 @@ There are two modes. The app (phone bridge, QR, like detector, order logger), th
 
 **Real robot.**
 1. Put the Pi and the laptop on the same network (same router, same subnet). Wi-Fi with client isolation turned on will block them from seeing each other.
-2. Use the same `ROS_DOMAIN_ID` on both. The default is 0. To change it on the laptop, put `ROS_DOMAIN_ID=7` in a `.env` file next to `docker-compose.yml`, and set the same value on the Pi.
-3. On the Pi, start the drivers. Either natively (`cd ws && ros2 launch andino_bringup andino_robot.launch.py`), or from this repository with Docker (the image holds only the four robot packages; on an arm64 Pi it builds on the Pi itself):
+2. Use the same `ROS_DOMAIN_ID` on both. The default is 0. To change it on the laptop, put `ROS_DOMAIN_ID=7` in a `.env` file in the repository root, next to the Compose files, and set the same value on the Pi.
+3. On the Pi, start the drivers. Either natively (`cd ws && ros2 launch andino_bringup andino_robot.launch.py`), or from this repository with Docker (the published `bnnasser/delivery-bot-robot` image, linux/arm64 on the Pi, is pulled from Docker Hub - nothing is built on the Pi):
    ```bash
    ./docker-real --pi
    ```
@@ -447,7 +447,7 @@ from source instead.
 
 ### Install without Docker
 
-This path needs **Ubuntu 22.04**. The project is built on ROS 2 Humble, and Humble only supports Ubuntu 22.04. On any other system `./install.sh` does not download Conda and does not try to install Humble: it routes you straight to the Docker path above. Force the native path with `./install.sh --native` (unsupported systems also need `--force-os`).
+This path needs **Ubuntu 22.04**. The project is built on ROS 2 Humble, and Humble only supports Ubuntu 22.04. `./install.sh` asks Docker or Conda first; if you pick Conda on any other system it does not download Conda and does not try to install Humble: it takes you to the Docker path above instead. Force the native path with `./install.sh --native` (unsupported systems also need `--force-os`).
 
 ```bash
 git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
@@ -457,7 +457,7 @@ cd ws
 
 That is the whole setup. In order, the script:
 
-1. Checks that you are on Ubuntu 22.04.
+1. Asks Docker or Conda first; for Conda, checks that you are on Ubuntu 22.04.
 2. Installs ROS 2 Humble from the official ROS apt repository, unless `/opt/ros/humble` is already there (then it moves on).
 3. Installs the system packages and ROS dependencies (`rosdep`).
 4. Installs Miniconda if you do not have conda (an existing conda is reused), then creates a conda environment called `delivery-bot` with Python 3.10, the same version ROS 2 Humble uses. Every Python package goes into that environment. Nothing goes into your system Python or `~/.local`, and anything already installed there is ignored, so old or conflicting versions cannot break the project. Your own conda settings are not changed.
@@ -528,7 +528,7 @@ source scripts/env.sh
 streamlit run src/App/order_logger/dashboard/dashboard.py
 ```
 
-It reads `delivery_log.csv`, which the order logger fills while the robot works.
+It reads `src/App/order_logger/dashboard/delivery_log.csv`, which the order logger fills while the robot works.
 
 ### Building the Android App
 
@@ -660,20 +660,27 @@ cd ws
 
 ```text
 .
-├── map/              # Saved ROS 2 navigation maps and map metadata
-├── mission_proof/    # Mission evidence and dated proof assets
-├── mobile/           # Android app project and prebuilt app APK
-├── src/              # ROS 2 packages and application components
-├── test/             # Hardware, sensor, and integration test scripts
-├── app               # Executable launcher for the application backend
-├── chat              # Executable launcher for the Rafiq chatbot stack
-├── install.sh        # One-command installer (ROS, conda env, models, build)
-├── scripts/          # env.sh (loads the conda env for ./app and ./chat), model prefetch
-├── install_deps.sh   # Dependencies only (calls install.sh --no-build)
-├── requirements.txt  # Every Python package of the main stack, exact versions
-├── requirements-xtts.txt # Optional Coqui XTTS voice (own pinned env)
-├── Dockerfile / docker-compose.yml  # Run the stack in containers
-└── docs/             # Project documentation assets
+├── VERSION                  # Current release version (single source of truth)
+├── install.sh               # One-command installer: choose Docker or Conda first
+├── install_deps.sh          # Dependencies only (calls install.sh --no-build)
+├── sim / real               # Native simulation / real-robot launchers
+├── docker-sim / docker-real # Docker simulation / real-robot launchers
+├── app / chat               # App bridge + dashboard / Rafiq chatbot launchers
+├── docker-compose.simulation.yml  # Simulation stack (published images)
+├── docker-compose.robot.yml       # Real-robot + Raspberry Pi stack
+├── docker-compose.gpu.yml         # NVIDIA GPU override
+├── docker-compose.yml             # Developer build-from-source path
+├── Dockerfile / Dockerfile.robot  # Main stack / Raspberry Pi images
+├── requirements.txt         # Main stack: 222 packages, exact == versions
+├── requirements-xtts.txt    # Optional XTTS voice: 158 packages, own env
+├── environment.yml          # Conda environment (Python 3.10.22, pip 26.3)
+├── scripts/                 # env.sh, mode/compose launchers, model prefetch
+├── src/                     # ROS 2 packages (andino, andino_gz, App, ...)
+├── map/                     # Saved navigation maps (HTI, office)
+├── mobile/                  # Android app project and prebuilt APK
+├── test/                    # Hardware, sensor, and integration test scripts
+├── mission_proof/           # Mission evidence and dated proof assets
+└── docs/                    # Website, diagrams, demo animation, installer notes
 ```
 
 ---
@@ -689,6 +696,29 @@ cd ws
 | **Video Stream** | `web_video_server` | Low-latency MJPEG streaming over HTTP |
 | **Simulation** | `Gazebo` + `Rviz2` | Physics simulation and visualization |
 
+
+---
+
+## Troubleshooting
+
+- **Check an existing install without changing anything:** `./install.sh --check`
+  (add `--docker-sim` to check only the Docker side).
+- **See what the containers are doing:** `docker compose -f docker-compose.simulation.yml logs -f`
+  (or `docker-compose.robot.yml` in real-robot mode). Stop a mode with
+  `./docker-sim down` / `./docker-real down`.
+- **A port is already taken:** `./app` frees 9090/8080 itself and prints what it
+  stopped; to keep that program, start on other ports, for example
+  `ROSBRIDGE_PORT=9091 ./app`. All ports are listed under
+  [Versions and ports](#versions-and-ports).
+- **Gazebo/RViz window does not open or looks garbled:** run `xhost +local:root`
+  once, and if needed put `LIBGL_ALWAYS_SOFTWARE=1` in a `.env` file in the
+  repository root. On a machine without a screen use `./docker-sim --headless`.
+- **The laptop does not see the Raspberry Pi:** same network and subnet, same
+  `ROS_DOMAIN_ID`, and a firewall/router that allows UDP multicast and ports
+  7400-7500. Compare `ros2 node list` on the Pi and in a container
+  (`docker compose exec bridge /usr/local/bin/entrypoint.sh ros2 node list`).
+- **Pin or roll back a release:** `DELIVERYBOT_VERSION=1.0.0 ./docker-sim --gui`
+  (GPU: `DELIVERYBOT_GPU_TAG=gpu-1.0.0`). Without it, Compose uses `latest`.
 
 ---
 
@@ -808,6 +838,11 @@ We would like to express our sincere gratitude to our project supervisors for th
 </table>
 
 ---
+
+## License
+
+This project is released under the [MIT License](LICENSE).
+
 <div align="center">
   <sub>Created for HTI Mechatronics Graduation Project</sub>
 </div>
