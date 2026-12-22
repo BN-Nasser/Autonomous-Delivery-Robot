@@ -10,7 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 WORKDIR /ws
 
 # Layer 1: dependencies. Re-runs only when requirements or package manifests change.
-COPY install.sh install_deps.sh environment.yml requirements.txt requirements.lock requirements-build.txt requirements-xtts.txt requirements-xtts.lock ./
+COPY install.sh install_deps.sh environment.yml requirements.txt requirements-xtts.txt ./
 COPY scripts ./scripts
 COPY src ./src
 # Guard: the installer must stay executable even if a push ever drops its +x.
