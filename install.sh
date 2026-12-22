@@ -91,34 +91,25 @@ os_pretty() {
   else printf '%s' "$(uname -s)"; fi
 }
 
-# Docker path: used on every system that is not Ubuntu 22.04, and on request.
-# Conda is never downloaded here and nothing is installed into the system
-# Python; the published images (bnnasser/delivery-bot) are pulled and started.
+# Docker path: chosen by the user, or used when the Conda/native choice
+# lands on a system that is not Ubuntu 22.04. Conda is never downloaded here
+# and nothing is installed into the system Python. If Docker itself (or the
+# Compose plugin, or a reachable daemon) is missing, scripts/compose-mode.sh
+# installs/starts it first - official Docker apt repository on
+# Ubuntu/Debian, asks before sudo - then pulls the published images
+# (bnnasser/delivery-bot) and starts the stack in the same run.
 docker_path() {
   local mode="$1" action=up
   say "Docker path ($mode)"
   ok "system: $(os_pretty)"
   ok "Conda will not be downloaded and ROS 2 Humble will not be installed on this system."
-  ok "The published Docker images are pulled from Docker Hub (bnnasser/delivery-bot) instead."
+  ok "Docker is installed for you if it is missing, then the published images are pulled from Docker Hub (bnnasser/delivery-bot)."
   if [ -n "${DISPLAY:-}" ]; then action=--gui; ok "a screen was detected (DISPLAY=$DISPLAY): Gazebo/RViz windows will open"; fi
+  "$ROOT/scripts/compose-mode.sh" "$mode" "$action"
   if [ -n "${DRY_RUN:-}" ]; then
-    DRY_RUN=1 "$ROOT/scripts/compose-mode.sh" "$mode" "$action"
-    say "Dry run only: nothing was downloaded or started."
+    say "Dry run only: nothing was installed, downloaded or started."
     return 0
   fi
-  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-    if [ -t 0 ] && [ "${DELIVERYBOT_YES:-0}" != "1" ]; then
-      printf '  Docker with the Compose plugin was not found. Install Docker now (uses sudo)? [y/N] '
-      local answer; read -r answer
-      case "$answer" in y|Y|yes|YES) ;; *) die "install Docker first (https://docs.docker.com/engine/install/), then run ./install.sh again." ;; esac
-    fi
-    confirm_sudo
-    curl -fsSL https://get.docker.com | $SUDO sh || die "Docker install failed. Install Docker yourself (https://docs.docker.com/engine/install/), then run ./install.sh again."
-    $SUDO usermod -aG docker "$USER" || true
-    die "Docker is installed. Log out and back in once (so the docker group applies), then run ./install.sh again."
-  fi
-  ok "Docker found: $(docker --version)"
-  "$ROOT/scripts/compose-mode.sh" "$mode" "$action"
   say "Done. Dashboard: http://localhost:8502  Phone bridge: ws://<this-machine-ip>:9090"
   if [ "$mode" = sim ]; then
     say "Stop it with: ./docker-sim down   (start again any time with: ./docker-sim --gui)"
@@ -414,16 +405,39 @@ build_workspace() {
 }
 
 # --check verifies only: it installs nothing, downloads nothing, uses no sudo.
+# It also reports whether Docker is ready, without installing it.
+docker_status() {
+  if ! command -v docker >/dev/null 2>&1; then
+    warn "Docker is not installed (the Docker path would install it for you)"
+    return 1
+  fi
+  ok "Docker found: $(docker --version)"
+  if docker compose version >/dev/null 2>&1; then ok "Compose plugin: $(docker compose version)"
+  else warn "Compose plugin is missing (the Docker path would install it)"; return 1; fi
+  if docker info >/dev/null 2>&1; then ok "Docker daemon reachable"
+  else warn "Docker daemon is not reachable (stopped, or no permission yet; the Docker path would start/fix it)"; return 1; fi
+}
 check_readonly() {
   say "Checking the system (read-only, nothing will be installed)"
   [ "$(uname -s)" = "Linux" ] || die "Linux is required"
+  case "$MODE" in
+    docker-sim|docker-real)
+      docker_status || die "Docker is not ready yet. Run ./install.sh --$MODE to install/start Docker and the stack."
+      ok "Docker path is ready"
+      return 0 ;;
+  esac
+  docker_status || true
   if os_is_ubuntu_2204; then ok "Ubuntu 22.04"
   elif [ "$FORCE_OS" -eq 1 ]; then warn "unsupported system ($(os_pretty)), continuing because of --force-os"
   else die "native install needs Ubuntu 22.04 with ROS 2 Humble (found $(os_pretty)). On this system use Docker: ./install.sh --docker-sim"; fi
   [ -f /opt/ros/humble/setup.bash ] || die "ROS 2 Humble is not installed (/opt/ros/humble missing). Run ./install.sh to install it."
   ok "ROS 2 Humble already installed"
 }
-if [ "$CHECK_ONLY" -eq 1 ]; then check_readonly; self_check; exit 0; fi
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  check_readonly
+  case "$MODE" in docker-sim|docker-real) ;; *) self_check ;; esac
+  exit 0
+fi
 if [ "$BUILD_ONLY" -eq 1 ]; then
   check_system
   build_workspace
