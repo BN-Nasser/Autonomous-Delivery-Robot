@@ -1,0 +1,132 @@
+# Simulation: the whole project in Docker, with Ignition Gazebo 6 (Gazebo Fortress) and RViz.
+#   ./install.sh --docker-sim        one command (pulls the images, starts everything)
+#   ./docker-sim --gui               stack + Gazebo + RViz windows on your screen (X11)
+#   ./docker-sim --headless          stack only, no windows (servers, CI, SSH)
+#   ./docker-sim down                stop everything
+# Or with Compose directly:
+#   docker compose -f docker-compose.simulation.yml pull
+#   docker compose -f docker-compose.simulation.yml --profile gui up -d
+#   docker compose -f docker-compose.simulation.yml --profile setup run --rm models   # once: chatbot models
+# Services: bridge (rosbridge ws://<host>:9090, web video, QR, order logger),
+# dashboard (http://<host>:8502), chat (llama + whisper + piper), and with the
+# gui profile: gazebo (andino_gz office world, Nav2, and its own RViz).
+# Host networking is used so ROS 2 discovery and the phone work without port mapping (Linux only).
+# Settings (all optional) go in a .env file next to this one: ROS_DOMAIN_ID, START_SLAM,
+# ROSBRIDGE_PORT, WEB_VIDEO_PORT, DASHBOARD_PORT, LIBGL_ALWAYS_SOFTWARE.
+# Images are pulled from Docker Hub; nothing is built on your machine.
+# Developers: DELIVERYBOT_BUILD=1 ./docker-sim builds from source instead.
+x-robot: &robot
+  image: bnnasser/delivery-bot:latest
+  pull_policy: missing
+  network_mode: host
+  restart: unless-stopped
+  init: true   # forwards docker stop to the launched processes so they shut down cleanly
+  environment:
+    ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+    ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+    FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+    START_SLAM: ${START_SLAM:-false}
+    ROSBRIDGE_PORT: ${ROSBRIDGE_PORT:-9090}
+    WEB_VIDEO_PORT: ${WEB_VIDEO_PORT:-8080}
+    DASHBOARD_PORT: ${DASHBOARD_PORT:-8502}
+  volumes:
+    - models:/root/.cache/huggingface
+    - ros-logs:/root/.ros
+    - orders:/data   # delivery_log.csv: written by the order logger, read by the dashboard
+    - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro   # UDP-only DDS, same for every machine
+
+services:
+  models:
+    <<: *robot
+    profiles: ["setup"]
+    restart: "no"
+    command: ["python3", "scripts/prefetch_models.py"]
+
+  bridge:
+    <<: *robot
+    ipc: shareable   # chat joins this IPC space: ROS 2 shared-memory transport only works inside one
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+      START_SLAM: ${START_SLAM:-false}
+      ROSBRIDGE_PORT: ${ROSBRIDGE_PORT:-9090}
+      WEB_VIDEO_PORT: ${WEB_VIDEO_PORT:-8080}
+      START_DASHBOARD: "false"   # the dashboard is its own service
+    command: ["./app"]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import socket; socket.create_connection(('127.0.0.1', ${ROSBRIDGE_PORT:-9090}), 3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 120s
+
+  dashboard:
+    <<: *robot
+    command: ["bash", "-c", "exec python3 -m streamlit run /ws/src/App/order_logger/dashboard/dashboard.py --server.port=$${DASHBOARD_PORT} --server.address=0.0.0.0 --server.headless=true"]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request,os; urllib.request.urlopen('http://127.0.0.1:%s/_stcore/health' % os.environ.get('DASHBOARD_PORT','8502'), timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+
+  chat:
+    <<: *robot
+    ipc: "service:bridge"
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+      SKIP_CHAT_BRIDGE: "1"   # the bridge service already runs chat_bridge
+    command: ["./chat"]
+    depends_on:
+      bridge:
+        condition: service_healthy   # the phone bridge is up before the chatbot starts
+
+  # ---- The robot side, for the Raspberry Pi. Not started by a plain `docker compose up`.
+  #   docker compose --profile pi up -d robot
+  # Needs the Pi's USB devices (motor board, lidar) and camera, so it runs privileged with /dev.
+  gazebo:
+    <<: *robot
+    profiles: ["gui", "gazebo", "sim"]
+    restart: "no"
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+      DISPLAY: ${DISPLAY:-:0}
+      QT_X11_NO_MITSHM: "1"
+      LIBGL_ALWAYS_SOFTWARE: ${LIBGL_ALWAYS_SOFTWARE:-0}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
+      - models:/root/.cache/huggingface
+      - ros-logs:/root/.ros
+      - orders:/data
+    command: ["ros2", "launch", "andino_gz", "andino_gz.launch.py", "nav2:=True", "world_name:=office.sdf", "map:=office"]
+
+  rviz:
+    <<: *robot
+    profiles: ["rviz"]
+    restart: "no"
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+      DISPLAY: ${DISPLAY:-:0}
+      QT_X11_NO_MITSHM: "1"
+      LIBGL_ALWAYS_SOFTWARE: ${LIBGL_ALWAYS_SOFTWARE:-0}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
+      - models:/root/.cache/huggingface
+      - ros-logs:/root/.ros
+      - orders:/data
+    command: ["ros2", "launch", "andino_bringup", "rviz.launch.py"]
+
+
+volumes:
+  models:
+  ros-logs:
+  orders:
