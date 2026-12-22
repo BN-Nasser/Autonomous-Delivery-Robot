@@ -14,7 +14,7 @@ COPY src/andino/andino_description src/andino/andino_description
 COPY src/andino/andino_bringup src/andino/andino_bringup
 
 RUN for i in 1 2 3 4 5; do rm -rf /var/lib/apt/lists/*; apt-get -o Acquire::Retries=5 update && break; echo "apt index not consistent (mirror sync), retry $i"; sleep 15; done \
- && apt-get install -y --no-install-recommends build-essential python3-rosdep python3-colcon-common-extensions \
+ && apt-get install -y --no-install-recommends build-essential libtinyxml2-dev python3-rosdep python3-colcon-common-extensions \
  && ( [ -f /etc/ros/rosdep/sources.list.d/20-default.list ] || rosdep init ) \
  && rosdep update \
  && rosdep install --from-paths src --ignore-src -r -y \
