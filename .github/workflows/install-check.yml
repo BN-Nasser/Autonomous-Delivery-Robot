@@ -19,6 +19,16 @@ jobs:
           version=$(tr -d '[:space:]' < VERSION)
           printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           echo "release version: $version"
+      - name: "Choice first on Ubuntu 22.04: picking Docker goes to Docker, no Conda"
+        run: |
+          # Interactive menu (pty via script): [1] Docker, then [1] Simulation.
+          # Even on the suitable 22.04 the Docker choice must win and Conda
+          # must not be downloaded. DRY_RUN prints the plan, installs nothing.
+          printf '1\n1\n' | DRY_RUN=1 script -qec './install.sh' /dev/null | tee /tmp/menu-docker.log
+          grep -q "Docker path (sim)" /tmp/menu-docker.log
+          grep -q "Conda will not be downloaded" /tmp/menu-docker.log
+          test ! -e "$HOME/miniconda3"
+          test ! -e .conda-env
       - name: Shell syntax and lint
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck
@@ -40,7 +50,7 @@ jobs:
           test "$(find . -path ./node_modules -prune -o -name 'requirements*.txt' -print | grep -v node_modules | wc -l)" -eq 2
           # the conda environment pins interpreter and pip exactly
           grep -q '^  - python=3.10.22$' environment.yml
-          grep -q '^  - pip=26.3$' environment.yml
+          grep -q '^  - pip=26.2.1$' environment.yml
           # Each file is complete and self-consistent: resolving it with
           # itself as constraints reproduces exactly its pinned set. (An
           # unconstrained fresh resolve is NOT compared: upstream releases
@@ -146,6 +156,31 @@ jobs:
         run: |
           if ./install.sh --check > /tmp/check.log 2>&1; then echo "check should fail without Humble"; exit 1; fi
           grep -q "read-only, nothing will be installed" /tmp/check.log
+          test ! -e "$HOME/miniconda3"
+      - name: "Choice first on Ubuntu 24.04: menu Docker and menu Conda both land on Docker"
+        run: |
+          # [1] Docker -> [2] Real robot
+          printf '1\n2\n' | DRY_RUN=1 script -qec './install.sh' /dev/null | tee /tmp/menu-docker-real.log
+          grep -q "Docker path (real)" /tmp/menu-docker-real.log
+          grep -q "Conda will not be downloaded" /tmp/menu-docker-real.log
+          # [2] Conda on the wrong Ubuntu: no Conda download, routed to Docker
+          printf '2\n1\n' | DRY_RUN=1 script -qec './install.sh' /dev/null | tee /tmp/menu-conda.log
+          grep -q "Conda will not be downloaded. Taking you to Docker instead" /tmp/menu-conda.log
+          grep -q "Docker path (sim)" /tmp/menu-conda.log
+          test ! -e "$HOME/miniconda3"
+          test ! -e .conda-env
+      - name: "Docker missing: the plan installs Docker, then pulls and starts"
+        run: |
+          # Hide docker from PATH so the missing-Docker branch is exercised.
+          # DRY_RUN only: the real apt install is not run on the runner.
+          mkdir -p /tmp/nodocker
+          for t in bash sh env printf cat grep sed awk tr head tail tee test ls mkdir rm cp mv chmod id uname dpkg sudo apt-get curl wget gpg systemctl usermod getent sleep dirname basename readlink; do
+            p=$(command -v "$t" 2>/dev/null) && ln -sf "$p" "/tmp/nodocker/$t"
+          done
+          PATH=/tmp/nodocker DRY_RUN=1 ./install.sh --docker-sim 2>&1 | tee /tmp/nodocker.log
+          grep -qi "would install Docker" /tmp/nodocker.log
+          grep -q "docker compose -f docker-compose.simulation.yml pull" /tmp/nodocker.log
+          grep -q "docker compose -f docker-compose.simulation.yml up" /tmp/nodocker.log
           test ! -e "$HOME/miniconda3"
       - name: Compose files for both modes are valid
         run: |

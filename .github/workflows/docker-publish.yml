@@ -14,6 +14,11 @@ name: Docker images
 # Needs two repository secrets (Settings -> Secrets and variables -> Actions):
 # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token with
 # Repo Read & Write). The token is only ever read from secrets here.
+# No image ships without its premium Docker Hub Overview: after every
+# successful push the dockerhub-overview job syncs the short description
+# and Overview of both repositories from docs/dockerhub/*.md and verifies
+# they show on the public pages. A token that cannot edit repository
+# metadata produces a loud warning, not a failed publish.
 on:
   push:
     branches: [main]
@@ -32,6 +37,7 @@ on:
       - '.github/workflows/docker-publish.yml'
       - 'VERSION'
       - 'README.md'
+      - 'docs/dockerhub/**'
   workflow_dispatch:
 concurrency:
   group: docker-images-${{ github.ref }}
@@ -96,6 +102,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y shellcheck
           bash -n install.sh install_deps.sh scripts/compose-mode.sh docker-sim docker-real
           shellcheck -x install.sh scripts/compose-mode.sh
+      - name: Docker Hub Overviews are present and valid (no image without one)
+        run: python3 scripts/sync-dockerhub-overview.py --dry-run
       - name: "Ubuntu 24.04: installer routes to Docker and downloads no Conda"
         run: |
           test ! -e "$HOME/miniconda3"
@@ -428,3 +436,21 @@ jobs:
             echo "- tags: gpu-${{ needs.checks.outputs.version }}, gpu, gpu-${{ github.sha }} (linux/amd64, CUDA build; GPU runtime needs an NVIDIA host)"
             echo "- digest: ${{ steps.push.outputs.digest }}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  dockerhub-overview:
+    # Every published image carries its premium Overview. This runs only
+    # after all three images were pushed and pulled back successfully, and
+    # syncs both repository pages from docs/dockerhub/*.md. If the Hub API
+    # rejects the token the script warns loudly instead of failing the
+    # publish; the release is not complete until the Overviews show.
+    name: Docker Hub Overview sync (both images)
+    needs: [main-image, robot-image, gpu-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync short description and Overview to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: python3 scripts/sync-dockerhub-overview.py
