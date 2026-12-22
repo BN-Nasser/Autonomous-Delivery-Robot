@@ -11,12 +11,13 @@
 # dashboard (http://<host>:8502), chat (llama + whisper + piper), and with the
 # gui profile: gazebo (andino_gz office world, Nav2, and its own RViz).
 # Host networking is used so ROS 2 discovery and the phone work without port mapping (Linux only).
-# Settings (all optional) go in a .env file next to this one: ROS_DOMAIN_ID, START_SLAM,
+# Image version: latest by default; pin a release with DELIVERYBOT_VERSION=1.0.0.
+# Settings (all optional) go in a .env file next to this one: DELIVERYBOT_VERSION, ROS_DOMAIN_ID, START_SLAM,
 # ROSBRIDGE_PORT, WEB_VIDEO_PORT, DASHBOARD_PORT, LIBGL_ALWAYS_SOFTWARE.
 # Images are pulled from Docker Hub; nothing is built on your machine.
 # Developers: DELIVERYBOT_BUILD=1 ./docker-sim builds from source instead.
 x-robot: &robot
-  image: bnnasser/delivery-bot:latest
+  image: bnnasser/delivery-bot:${DELIVERYBOT_VERSION:-latest}
   pull_policy: missing
   network_mode: host
   restart: unless-stopped
