@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
 # One-command installer for the Autonomous Delivery Robot.
-# Ubuntu 22.04. Installs ROS 2 Humble if it is missing. Safe to re-run: finished steps are skipped.
+# Safe to re-run: finished steps are skipped. It picks the right path for your system:
+#   Ubuntu 22.04 (the Humble release): native install - ROS 2 Humble if missing,
+#     Miniconda if conda is missing, the delivery-bot conda environment, all
+#     libraries, models and the colcon build.
+#   Any other Ubuntu / Linux: Docker. Conda is NOT downloaded and Humble is NOT
+#     installed on your system; the published Docker images are pulled instead.
 #
-#   ./install.sh                 deps + models + colcon build
+#   ./install.sh                 auto: native on Ubuntu 22.04, Docker simulation elsewhere
+#   ./install.sh --docker-sim    Docker simulation (Gazebo Fortress + RViz with --gui / a screen)
+#   ./install.sh --docker-real   Docker real-robot stack (RViz with --gui / a screen)
+#   ./install.sh --native        force the native path (Ubuntu 22.04; see --force-os)
 #   ./install.sh --no-build      deps + models only
 #   ./install.sh --skip-models   do not download the chatbot models now
 #   ./install.sh --with-xtts     also install the optional Coqui XTTS voice
-#   ./install.sh --check         only verify an existing install
+#   ./install.sh --check         only verify an existing install (installs nothing)
 #   ./install.sh --build-only    only run colcon build (needs a finished install)
 #   ./install.sh --no-bashrc     do not touch ~/.bashrc
 #   ./install.sh --remove-bashrc remove the block this script added to ~/.bashrc
@@ -26,7 +34,7 @@ cd "$ROOT"
 STAMP_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/delivery-bot"
 mkdir -p "$STAMP_DIR"
 
-DO_BUILD=1 DO_MODELS=1 WITH_XTTS=0 CHECK_ONLY=0 BUILD_ONLY=0 DO_BASHRC=1 REMOVE_BASHRC=0 FORCE_OS=0
+DO_BUILD=1 DO_MODELS=1 WITH_XTTS=0 CHECK_ONLY=0 BUILD_ONLY=0 DO_BASHRC=1 REMOVE_BASHRC=0 FORCE_OS=0 MODE=auto
 for arg in "$@"; do
   case "$arg" in
     --no-build) DO_BUILD=0 ;;
@@ -36,8 +44,11 @@ for arg in "$@"; do
     --build-only) BUILD_ONLY=1 ;;
     --no-bashrc) DO_BASHRC=0 ;;
     --remove-bashrc) REMOVE_BASHRC=1 ;;
-    --force-os) FORCE_OS=1 ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    --force-os) FORCE_OS=1; MODE=native ;;
+    --docker-sim) MODE=docker-sim ;;
+    --docker-real) MODE=docker-real ;;
+    --native) MODE=native ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -49,6 +60,68 @@ die()  { printf '  [error] %s\n' "$*" >&2; exit 1; }
 trap 'die "failed at line $LINENO (see the output above)"' ERR
 
 if [ "$(id -u)" -eq 0 ]; then SUDO=""; else SUDO="sudo"; fi
+
+# Ask once before the first sudo step on an interactive terminal, so sudo is
+# never a surprise. Non-interactive runs (CI, Docker builds) are not prompted;
+# set DELIVERYBOT_YES=1 to skip the question on a terminal too.
+SUDO_CONFIRMED=0
+confirm_sudo() {
+  [ -n "$SUDO" ] || return 0
+  [ "$SUDO_CONFIRMED" -eq 1 ] && return 0
+  SUDO_CONFIRMED=1
+  if [ -t 0 ] && [ "${DELIVERYBOT_YES:-0}" != "1" ]; then
+    printf '  This step uses sudo to install system packages. Continue? [y/N] '
+    local answer; read -r answer
+    case "$answer" in y|Y|yes|YES) ;; *) die "stopped before sudo. Nothing was installed by this step." ;; esac
+  fi
+}
+
+os_is_ubuntu_2204() {
+  [ "$(uname -s)" = "Linux" ] || return 1
+  [ -r /etc/os-release ] || return 1
+  # shellcheck disable=SC1091
+  ( . /etc/os-release; [ "${ID:-}" = "ubuntu" ] && [ "${VERSION_ID:-}" = "22.04" ] )
+}
+os_pretty() {
+  if [ -r /etc/os-release ]; then ( . /etc/os-release; printf '%s' "${PRETTY_NAME:-unknown Linux}" );
+  else printf '%s' "$(uname -s)"; fi
+}
+
+# Docker path: used on every system that is not Ubuntu 22.04, and on request.
+# Conda is never downloaded here and nothing is installed into the system
+# Python; the published images (bnnasser/delivery-bot) are pulled and started.
+docker_path() {
+  local mode="$1" action=up
+  say "Docker path ($mode)"
+  ok "system: $(os_pretty)"
+  ok "Conda will not be downloaded and ROS 2 Humble will not be installed on this system."
+  ok "The published Docker images are pulled from Docker Hub (bnnasser/delivery-bot) instead."
+  if [ -n "${DISPLAY:-}" ]; then action=--gui; ok "a screen was detected (DISPLAY=$DISPLAY): Gazebo/RViz windows will open"; fi
+  if [ -n "${DRY_RUN:-}" ]; then
+    DRY_RUN=1 "$ROOT/scripts/compose-mode.sh" "$mode" "$action"
+    say "Dry run only: nothing was downloaded or started."
+    return 0
+  fi
+  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+    if [ -t 0 ] && [ "${DELIVERYBOT_YES:-0}" != "1" ]; then
+      printf '  Docker with the Compose plugin was not found. Install Docker now (uses sudo)? [y/N] '
+      local answer; read -r answer
+      case "$answer" in y|Y|yes|YES) ;; *) die "install Docker first (https://docs.docker.com/engine/install/), then run ./install.sh again." ;; esac
+    fi
+    confirm_sudo
+    curl -fsSL https://get.docker.com | $SUDO sh || die "Docker install failed. Install Docker yourself (https://docs.docker.com/engine/install/), then run ./install.sh again."
+    $SUDO usermod -aG docker "$USER" || true
+    die "Docker is installed. Log out and back in once (so the docker group applies), then run ./install.sh again."
+  fi
+  ok "Docker found: $(docker --version)"
+  "$ROOT/scripts/compose-mode.sh" "$mode" "$action"
+  say "Done. Dashboard: http://localhost:8502  Phone bridge: ws://<this-machine-ip>:9090"
+  if [ "$mode" = sim ]; then
+    say "Stop it with: ./docker-sim down   (start again any time with: ./docker-sim --gui)"
+  else
+    say "Stop it with: ./docker-real down   (on the Raspberry Pi: ./docker-real --pi)"
+  fi
+}
 
 ENV_NAME="${DELIVERYBOT_ENV:-delivery-bot}"
 ENV_FILE="$ROOT/.conda-env"   # remembers where conda and the env live (read by scripts/env.sh)
@@ -79,11 +152,20 @@ load_env_file() {
 }
 install_miniconda() {
   say "Installing Miniconda (conda was not found)"
-  local arch tmp
-  case "$(uname -m)" in x86_64) arch=x86_64 ;; aarch64) arch=aarch64 ;; *) die "unsupported architecture $(uname -m) for Miniconda" ;; esac
+  local arch tmp sha
+  # Pinned installer with its published SHA-256 (repo.anaconda.com/miniconda),
+  # verified before anything is executed.
+  case "$(uname -m)" in
+    x86_64)  arch=x86_64;  sha=364869f004c6259268b09a667ed476080bf4f44e9c4ab06a293146df8990d43f ;;
+    aarch64) arch=aarch64; sha=5d022f16ecb01d33ac8c85a87a0a8dccfb025dc90b20dbd56c4b9ae8f9727578 ;;
+    *) die "unsupported architecture $(uname -m) for Miniconda" ;;
+  esac
   tmp="$(mktemp -d)"
   curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://repo.anaconda.com/miniconda/Miniconda3-py310_24.9.2-0-Linux-$arch.sh" -o "$tmp/miniconda.sh" \
     || die "could not download Miniconda. Install conda yourself (https://docs.conda.io/en/latest/miniconda.html) and run ./install.sh again."
+  printf '%s  %s\n' "$sha" "$tmp/miniconda.sh" | sha256sum -c - >/dev/null \
+    || die "Miniconda download failed its SHA-256 check; refusing to run it. Run ./install.sh again."
+  ok "Miniconda installer SHA-256 verified"
   bash "$tmp/miniconda.sh" -b -p "$HOME/miniconda3"
   rm -rf "$tmp"
   CONDA_BASE="$HOME/miniconda3"
@@ -134,6 +216,7 @@ has_nvidia_gpu() {
 have_nvcc() { command -v nvcc >/dev/null 2>&1 || [ -x /usr/local/cuda/bin/nvcc ]; }
 
 install_cuda_toolkit() {
+  confirm_sudo
   say "Installing the CUDA Toolkit (NVIDIA GPU found, nvcc missing)"
   local arch rel ver pkg tmp
   case "$(uname -m)" in x86_64) arch=x86_64 ;; aarch64) arch=sbsa ;; *) die "unsupported architecture for the CUDA Toolkit" ;; esac
@@ -213,6 +296,7 @@ check_system() {
 
 # ROS 2 Humble from the official apt repository (same steps as docs.ros.org).
 install_ros() {
+  confirm_sudo
   say "Installing ROS 2 Humble (not found at /opt/ros/humble)"
   export DEBIAN_FRONTEND=noninteractive
   $SUDO apt-get update
@@ -318,12 +402,45 @@ build_workspace() {
   ok "built"
 }
 
-if [ "$CHECK_ONLY" -eq 1 ]; then check_system; self_check; exit 0; fi
+# --check verifies only: it installs nothing, downloads nothing, uses no sudo.
+check_readonly() {
+  say "Checking the system (read-only, nothing will be installed)"
+  [ "$(uname -s)" = "Linux" ] || die "Linux is required"
+  if os_is_ubuntu_2204; then ok "Ubuntu 22.04"
+  elif [ "$FORCE_OS" -eq 1 ]; then warn "unsupported system ($(os_pretty)), continuing because of --force-os"
+  else die "native install needs Ubuntu 22.04 with ROS 2 Humble (found $(os_pretty)). On this system use Docker: ./install.sh --docker-sim"; fi
+  [ -f /opt/ros/humble/setup.bash ] || die "ROS 2 Humble is not installed (/opt/ros/humble missing). Run ./install.sh to install it."
+  ok "ROS 2 Humble already installed"
+}
+if [ "$CHECK_ONLY" -eq 1 ]; then check_readonly; self_check; exit 0; fi
 if [ "$BUILD_ONLY" -eq 1 ]; then
   check_system
   build_workspace
   exit 0
 fi
+
+# Pick the path: native only on Ubuntu 22.04 (or explicit --native/--force-os).
+# Everywhere else go straight to Docker without downloading Conda.
+case "$MODE" in
+  docker-sim)  docker_path sim;  exit 0 ;;
+  docker-real) docker_path real; exit 0 ;;
+  native) ;;
+  auto)
+    if os_is_ubuntu_2204; then
+      say "Ubuntu 22.04 detected: native install (ROS 2 Humble + Conda environment)"
+    else
+      say "$(os_pretty) detected: this is not the Ubuntu 22.04 release ROS 2 Humble needs."
+      if [ -t 0 ]; then
+        printf '  Start with Docker instead (no Conda download)? [1] Simulation  [2] Real robot  [1]: '
+        read -r choice
+        case "$choice" in 2) docker_path real ;; *) docker_path sim ;; esac
+      else
+        docker_path sim
+      fi
+      exit 0
+    fi
+    ;;
+esac
 
 check_system
 
@@ -334,6 +451,7 @@ APT_HASH="$(printf '%s' "$APT_PKGS" | sha256sum | cut -d' ' -f1)"
 if stamp_ok apt "$APT_HASH"; then
   ok "already installed"
 else
+  confirm_sudo
   $SUDO apt-get update
   # shellcheck disable=SC2086
   $SUDO apt-get install -y --no-install-recommends $APT_PKGS
@@ -347,6 +465,7 @@ set +u
 source /opt/ros/humble/setup.bash
 set -u
 if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then
+  confirm_sudo
   $SUDO rosdep init
 fi
 ROSDEP_HASH="$(find src -name package.xml -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
@@ -368,7 +487,13 @@ if [ -x "$VPY" ]; then
   ok "conda environment '$ENV_NAME' already exists, reusing it"
 else
   # conda-forge only (no Anaconda terms prompt); python 3.10 matches ROS Humble.
-  "$CONDA" create -y -n "$ENV_NAME" --override-channels -c conda-forge python=3.10 pip
+  # environment.yml is the same definition, kept in the repo so the environment
+  # can also be recreated by hand: conda env create -f environment.yml
+  if [ -f "$ROOT/environment.yml" ] && [ "$ENV_NAME" = "delivery-bot" ]; then
+    "$CONDA" env create -y -f "$ROOT/environment.yml"
+  else
+    "$CONDA" create -y -n "$ENV_NAME" --override-channels -c conda-forge python=3.10 pip
+  fi
 fi
 printf 'DB_CONDA_BASE=%q\nDB_ENV_DIR=%q\n' "$CONDA_BASE" "$ENV_DIR" > "$ENV_FILE"
 REQ_FILES=(requirements.txt requirements.lock requirements-build.txt)
@@ -425,6 +550,7 @@ PY
     ORT_LIB="$TMPD/ort/runtimes/$ORT_RID/native"
     [ -f "$ORT_INC/onnxruntime_cxx_api.h" ] || die "downloaded package has no onnxruntime headers"
   fi
+  confirm_sudo
   $SUDO mkdir -p /usr/local/include /usr/local/lib
   $SUDO cp -r "$ORT_INC/"* /usr/local/include/
   $SUDO cp -r "$ORT_LIB/"* /usr/local/lib/
@@ -469,4 +595,5 @@ if [ "$DO_BASHRC" -eq 1 ]; then
 fi
 
 self_check
-say "Done. Next: ./app (mobile bridge + dashboard) and ./chat (chatbot). See README."
+say "Done. Next: ./sim (simulation: Gazebo Fortress + RViz + app + chat) or ./real (real robot)."
+say "Pieces on their own: ./app (mobile bridge + dashboard) and ./chat (chatbot). See README."
