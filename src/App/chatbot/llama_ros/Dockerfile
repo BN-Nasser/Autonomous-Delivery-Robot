@@ -25,9 +25,9 @@ RUN apt update && rosdep install --from-paths src --ignore-src -r -y
 
 # Check if ubuntu version is 24.04 or later
 RUN if [ "$(lsb_release -rs)" = "24.04" ] || [ "$(lsb_release -rs)" = "24.10" ]; then \
-    pip3 install -r src/requirements.txt --break-system-packages --ignore-installed; \
+    pip3 install langchain==0.3.27 langchain-chroma==0.2.2 langchain-community==0.3.27 langchain-core==0.3.75 langchain-openai==0.3.8 langchain-text-splitters==0.3.11 langgraph==0.4.5 pydantic==2.9.2 --break-system-packages --ignore-installed; \
     else \
-    pip3 install -r src/requirements.txt; \
+    pip3 install langchain==0.3.27 langchain-chroma==0.2.2 langchain-community==0.3.27 langchain-core==0.3.75 langchain-openai==0.3.8 langchain-text-splitters==0.3.11 langgraph==0.4.5 pydantic==2.9.2; \
     fi
 
 # Install CUDA nvcc
