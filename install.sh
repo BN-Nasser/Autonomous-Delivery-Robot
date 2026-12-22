@@ -18,6 +18,8 @@
 #   ./install.sh --no-build      deps + models only
 #   ./install.sh --skip-models   do not download the chatbot models now
 #   ./install.sh --with-xtts     also install the optional Coqui XTTS voice
+#                                (its own pinned conda env, delivery-bot-xtts:
+#                                TTS needs older numpy/pandas than the main stack)
 #   ./install.sh --check         only verify an existing install (installs nothing)
 #   ./install.sh --build-only    only run colcon build (needs a finished install)
 #   ./install.sh --no-bashrc     do not touch ~/.bashrc
@@ -547,12 +549,11 @@ else
   if [ -f "$ROOT/environment.yml" ] && [ "$ENV_NAME" = "delivery-bot" ]; then
     "$CONDA" env create -y -f "$ROOT/environment.yml"
   else
-    "$CONDA" create -y -n "$ENV_NAME" --override-channels -c conda-forge python=3.10 pip
+    "$CONDA" create -y -n "$ENV_NAME" --override-channels -c conda-forge python=3.10.22 pip=26.3
   fi
 fi
 printf 'DB_CONDA_BASE=%q\nDB_ENV_DIR=%q\n' "$CONDA_BASE" "$ENV_DIR" > "$ENV_FILE"
 REQ_FILES=(requirements.txt requirements.lock requirements-build.txt)
-[ "$WITH_XTTS" -eq 1 ] && REQ_FILES+=(requirements-xtts.txt)
 PY_HASH="$(hash_of "${REQ_FILES[@]}")"
 if stamp_ok pip "$PY_HASH" && [ -f "$ENV_DIR/.deps-ok" ]; then
   ok "already installed for the current requirements"
@@ -563,12 +564,36 @@ else
   # so pip cannot pick a different version of anything, including the ROS build tools.
   "$VPY" -m pip install --upgrade "pip==26.3" "setuptools==58.2.0" "wheel==0.48.0"
   "$VPY" -m pip install -r requirements-build.txt -c requirements.lock
-  pip_args=(-r requirements.txt -c requirements.lock)
-  # The optional XTTS packages bring their own numpy/torch pins, so the lock file is not applied to them.
-  [ "$WITH_XTTS" -eq 1 ] && pip_args=(-r requirements.txt -r requirements-xtts.txt)
-  "$VPY" -m pip install "${pip_args[@]}"
+  "$VPY" -m pip install -r requirements.txt -c requirements.lock
   touch "$ENV_DIR/.deps-ok"
   stamp_set pip "$PY_HASH"
+fi
+
+# Optional Coqui XTTS voice: its own environment, never the main one.
+# On Python 3.10, TTS==0.22.0 requires numpy==1.22.0 and pandas<2.0, while
+# the main stack is pinned to numpy==1.26.4 and pandas==2.3.3, so installing
+# both into one environment always conflicts. The separate delivery-bot-xtts
+# environment is pinned the same way (requirements-xtts.txt +
+# requirements-xtts.lock), and coqui_tts_node runs xtts_service.py with it.
+if [ "$WITH_XTTS" -eq 1 ]; then
+  say "Optional Coqui XTTS voice (separate pinned environment 'delivery-bot-xtts')"
+  XTTS_ENV_DIR="$CONDA_BASE/envs/delivery-bot-xtts"
+  XTTS_PY="$XTTS_ENV_DIR/bin/python"
+  XTTS_HASH="$(hash_of requirements-xtts.txt requirements-xtts.lock)"
+  if stamp_ok xtts "$XTTS_HASH" && [ -x "$XTTS_PY" ]; then
+    ok "already installed for the current requirements-xtts"
+  else
+    if [ ! -x "$XTTS_PY" ]; then
+      "$CONDA" create -y -n delivery-bot-xtts --override-channels -c conda-forge python=3.10.22 pip=26.3
+    fi
+    "$XTTS_PY" -m pip install --upgrade "pip==26.3" "setuptools==69.5.1" "wheel==0.48.0"
+    "$XTTS_PY" -m pip install -r requirements-xtts.txt -c requirements-xtts.lock
+    stamp_set xtts "$XTTS_HASH"
+  fi
+  grep -v '^DB_XTTS_PYTHON=' "$ENV_FILE" > "$ENV_FILE.tmp" || true
+  printf 'DB_XTTS_PYTHON=%q\n' "$XTTS_PY" >> "$ENV_FILE.tmp"
+  mv "$ENV_FILE.tmp" "$ENV_FILE"
+  ok "XTTS Python: $XTTS_PY"
 fi
 
 setup_cuda
