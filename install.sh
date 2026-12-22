@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # One-command installer for the Autonomous Delivery Robot.
-# Safe to re-run: finished steps are skipped. It picks the right path for your system:
-#   Ubuntu 22.04 (the Humble release): native install - ROS 2 Humble if missing,
+# Safe to re-run: finished steps are skipped. YOU choose first:
+#   Docker: simulation or real robot, on any system (including Ubuntu 22.04).
+#     Conda is NOT downloaded and Humble is NOT installed on your system; the
+#     published Docker images are pulled instead.
+#   Conda (native): only then is your Ubuntu version checked. Ubuntu 22.04 (the
+#     Humble release) gets the native install - ROS 2 Humble if missing,
 #     Miniconda if conda is missing, the delivery-bot conda environment, all
-#     libraries, models and the colcon build.
-#   Any other Ubuntu / Linux: Docker. Conda is NOT downloaded and Humble is NOT
-#     installed on your system; the published Docker images are pulled instead.
+#     libraries, models and the colcon build. Any other version is directed
+#     to Docker instead, without downloading Conda.
 #
-#   ./install.sh                 auto: native on Ubuntu 22.04, Docker simulation elsewhere
+#   ./install.sh                 ask: Docker or Conda? (non-interactive/CI:
+#                                native on Ubuntu 22.04, Docker simulation elsewhere)
 #   ./install.sh --docker-sim    Docker simulation (Gazebo Fortress + RViz with --gui / a screen)
 #   ./install.sh --docker-real   Docker real-robot stack (RViz with --gui / a screen)
 #   ./install.sh --native        force the native path (Ubuntu 22.04; see --force-os)
@@ -426,28 +430,58 @@ if [ "$BUILD_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-# Pick the path: native only on Ubuntu 22.04 (or explicit --native/--force-os).
-# Everywhere else go straight to Docker without downloading Conda.
+# Pick the path. The user chooses FIRST, before any system check: Docker or
+# Conda? Docker works on every system, including Ubuntu 22.04. Only the Conda
+# choice looks at the Ubuntu version: 22.04 installs natively, anything else
+# is directed to Docker without downloading Conda. Flags skip the question,
+# and non-interactive runs (CI, Docker builds) never wait for input: they keep
+# the automatic routing (native on 22.04, Docker simulation elsewhere).
+choose_docker_kind() {
+  printf '  Docker for what? [1] Simulation (Gazebo Fortress + RViz)  [2] Real robot  [1]: '
+  local kind; read -r kind
+  case "$kind" in 2) docker_path real ;; *) docker_path sim ;; esac
+}
 case "$MODE" in
   docker-sim)  docker_path sim;  exit 0 ;;
   docker-real) docker_path real; exit 0 ;;
   native) ;;
   auto)
-    if os_is_ubuntu_2204; then
+    if [ -t 0 ] && [ "$#" -eq 0 ]; then
+      say "How do you want to run the Autonomous Delivery Robot?"
+      printf '  [1] Docker  - nothing installed on your system, works on any Ubuntu\n'
+      printf '  [2] Conda   - native install on this computer (Ubuntu 22.04 only)\n'
+      printf '  Choose [1]: '
+      read -r choice
+      case "$choice" in
+        2)
+          if os_is_ubuntu_2204; then
+            say "Ubuntu 22.04 detected: native install (ROS 2 Humble + Conda environment)"
+          else
+            say "$(os_pretty) detected: the Conda/native install needs Ubuntu 22.04, the release ROS 2 Humble is built for."
+            ok "Conda will not be downloaded. Taking you to Docker instead:"
+            choose_docker_kind
+            exit 0
+          fi
+          ;;
+        *)
+          choose_docker_kind
+          exit 0
+          ;;
+      esac
+    elif os_is_ubuntu_2204; then
       say "Ubuntu 22.04 detected: native install (ROS 2 Humble + Conda environment)"
     else
-      say "$(os_pretty) detected: this is not the Ubuntu 22.04 release ROS 2 Humble needs."
-      if [ -t 0 ]; then
-        printf '  Start with Docker instead (no Conda download)? [1] Simulation  [2] Real robot  [1]: '
-        read -r choice
-        case "$choice" in 2) docker_path real ;; *) docker_path sim ;; esac
-      else
-        docker_path sim
-      fi
+      say "$(os_pretty) detected: this is not the Ubuntu 22.04 release ROS 2 Humble needs, so Docker it is (no Conda download)."
+      docker_path sim
       exit 0
     fi
     ;;
 esac
+
+if [ -n "${DRY_RUN:-}" ]; then
+  say "Dry run only: native install would now set up ROS 2 Humble + the Conda environment. Nothing was downloaded or installed."
+  exit 0
+fi
 
 check_system
 
