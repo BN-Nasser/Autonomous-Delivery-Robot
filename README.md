@@ -55,8 +55,9 @@ The full **SolidWorks version of the robot** - the mechanical design previewed i
   <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml/badge.svg" alt="Docker images" /></a>
 </div>
 
-Clone the project and run one command. The installer looks at your system and
-picks the right path by itself:
+Clone the project and run one command. **You choose first**: Docker or Conda?
+Docker works on any system, including Ubuntu 22.04. Only if you pick Conda
+does the installer check your Ubuntu version.
 
 ```bash
 git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
@@ -64,19 +65,24 @@ cd ws
 ./install.sh
 ```
 
-| Your system | What happens | Then run |
+| You choose | What happens | Then run |
 | :--- | :--- | :--- |
-| **Ubuntu 22.04** (the ROS 2 Humble release) | Native install: Humble if missing, Miniconda if conda is missing, the `delivery-bot` conda environment with every library, models, and the workspace build | `./sim` for simulation, `./real` for the real robot |
-| **Any other Ubuntu / Linux** | Docker simulation. **Conda is not downloaded** and Humble is not installed on your system; the published images are pulled from Docker Hub | `./docker-sim --gui` for Gazebo + RViz, `./docker-sim down` to stop |
-| **Real robot (laptop + Raspberry Pi)** | Docker real-robot stack on the laptop, robot drivers image on the Pi | Laptop: `./docker-real --gui` &nbsp; Pi: `./docker-real --pi` |
+| **Docker** (any Ubuntu, including 22.04) | You pick simulation or real robot next. **Conda is not downloaded** and Humble is not installed on your system; the published images are pulled from Docker Hub | `./docker-sim --gui` for Gazebo + RViz, `./docker-sim down` to stop. Real robot: laptop `./docker-real --gui`, Pi `./docker-real --pi` |
+| **Conda on Ubuntu 22.04** (the ROS 2 Humble release) | Native install: Humble if missing, Miniconda if conda is missing, the `delivery-bot` conda environment with every library, models, and the workspace build | `./sim` for simulation, `./real` for the real robot |
+| **Conda on any other Ubuntu / Linux** | The installer tells you the native install needs Ubuntu 22.04 and takes you to Docker instead, **without downloading Conda** | Same as the Docker row above |
+
+Prefer no questions? `./install.sh --docker-sim`, `./install.sh --docker-real`,
+or `./install.sh --native` go straight to that path.
 
 ```mermaid
 flowchart TD
-    A["./install.sh"] --> B{"Ubuntu 22.04?"}
-    B -->|"yes"| C["Native: ROS 2 Humble + Conda<br/>environment delivery-bot + all libraries"]
-    B -->|"no"| D["Docker: pull bnnasser/delivery-bot<br/>(no Conda download)"]
-    C --> E["./sim — Gazebo Fortress + RViz"]
-    C --> F["./real — RViz + Nav2"]
+    A["./install.sh"] --> B{"You choose first:<br/>Docker or Conda?"}
+    B -->|"Docker (any Ubuntu)"| D["Simulation or real robot?<br/>Pull bnnasser/delivery-bot<br/>(no Conda download)"]
+    B -->|"Conda"| C{"Ubuntu 22.04?"}
+    C -->|"yes"| N["Native: ROS 2 Humble + Conda<br/>environment delivery-bot + all libraries"]
+    C -->|"no"| D
+    N --> E["./sim — Gazebo Fortress + RViz"]
+    N --> F["./real — RViz + Nav2"]
     D --> G["./docker-sim --gui — Gazebo Fortress + RViz"]
     D --> H["./docker-real --gui — RViz + Nav2<br/>Pi: ./docker-real --pi"]
 ```
