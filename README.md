@@ -442,7 +442,7 @@ from source instead.
 
 ### Versions and ports
 
-- **Every Python package is pinned, in two files only.** `requirements.txt` is the whole main stack in one file: the direct packages, the ROS build tools, and every transitive package they pull in, each with its exact `==` version, so pip cannot pick another version. To update: change a direct version, then run the `uv pip compile` command written at the top of `requirements.txt` and keep the versions it returns. The optional `--with-xtts` voice is the second file, `requirements-xtts.txt`, pinned the same way but installed into its own conda environment (`delivery-bot-xtts`): on Python 3.10 the TTS package requires older numpy/pandas than the main stack, so one file and one environment would always conflict. `environment.yml` pins the interpreter exactly too (Python 3.10.22, pip 26.3). PyQt5 (the Yasmin editor GUI only) is x86_64-only, because it publishes no Linux arm64 wheel; on arm64 everything else installs and only that editor GUI is unavailable.
+- **Every Python package is pinned, in two files only.** `requirements.txt` is the whole main stack in one file: the direct packages, the ROS build tools, and every transitive package they pull in, each with its exact `==` version, so pip cannot pick another version. To update: change a direct version, then run the `uv pip compile` command written at the top of `requirements.txt` and keep the versions it returns. The optional `--with-xtts` voice is the second file, `requirements-xtts.txt`, pinned the same way but installed into its own conda environment (`delivery-bot-xtts`): on Python 3.10 the TTS package requires older numpy/pandas than the main stack, so one file and one environment would always conflict. `environment.yml` pins the interpreter exactly too (Python 3.10.22, pip 26.2.1). PyQt5 (the Yasmin editor GUI only) is x86_64-only, because it publishes no Linux arm64 wheel; on arm64 everything else installs and only that editor GUI is unavailable.
 - **Ports.** Defaults: 9090 (phone bridge, `ROSBRIDGE_PORT`), 8080 (video, `WEB_VIDEO_PORT`), 8502 (dashboard, `DASHBOARD_PORT`), 8503 (second dashboard window opened by `app.launch.py`, `LAUNCH_DASHBOARD_PORT`), 8070 (map, `MAP_HTTP_PORT`). `./app` takes the ports it needs: if another program already holds the rosbridge port (9090) or the video port (8080), `./app` stops it, prints its pid and command, and then uses the port. To keep that program running, start `./app` on other ports, for example `ROSBRIDGE_PORT=9091 ./app`.
 
 ### Install without Docker
@@ -673,7 +673,7 @@ cd ws
 ├── Dockerfile / Dockerfile.robot  # Main stack / Raspberry Pi images
 ├── requirements.txt         # Main stack: 222 packages, exact == versions
 ├── requirements-xtts.txt    # Optional XTTS voice: 158 packages, own env
-├── environment.yml          # Conda environment (Python 3.10.22, pip 26.3)
+├── environment.yml          # Conda environment (Python 3.10.22, pip 26.2.1)
 ├── scripts/                 # env.sh, mode/compose launchers, model prefetch
 ├── src/                     # ROS 2 packages (andino, andino_gz, App, ...)
 ├── map/                     # Saved navigation maps (HTI, office)
