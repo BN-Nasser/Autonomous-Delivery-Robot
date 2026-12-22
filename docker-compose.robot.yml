@@ -1,0 +1,158 @@
+# Real robot: laptop stack in Docker, robot drivers on the Raspberry Pi.
+#   ./install.sh --docker-real       one command on the laptop (pulls, starts stack + Nav2)
+#   ./docker-real --gui              + RViz window on your screen (X11)
+#   ./docker-real --pi               on the Raspberry Pi only: the robot drivers
+#   ./docker-real down               stop everything
+# Or with Compose directly:
+#   docker compose -f docker-compose.robot.yml pull
+#   docker compose -f docker-compose.robot.yml --profile gui up -d
+#   docker compose -f docker-compose.robot.yml --profile pi up -d robot   # on the Pi
+# Services: bridge (rosbridge ws://<host>:9090, web video, QR, order logger),
+# dashboard (http://<host>:8502), chat (llama + whisper + piper), nav (Nav2,
+# HTI map), rviz (gui profile), robot (pi profile, arm64 image).
+# The robot service runs privileged with /dev because the Pi's motor board,
+# lidar and camera appear as USB/serial/video devices whose names can change
+# between boots; that is the one service that needs hardware access.
+# Host networking is used so ROS 2 discovery and the phone work without port mapping (Linux only).
+# Settings (all optional) go in a .env file next to this one: ROS_DOMAIN_ID, START_SLAM,
+# ROSBRIDGE_PORT, WEB_VIDEO_PORT, DASHBOARD_PORT, LIBGL_ALWAYS_SOFTWARE.
+# Images are pulled from Docker Hub; nothing is built on your machine.
+# Developers: DELIVERYBOT_BUILD=1 ./docker-sim builds from source instead.
+x-robot: &robot
+  image: bnnasser/delivery-bot:latest
+  pull_policy: missing
+  network_mode: host
+  restart: unless-stopped
+  init: true   # forwards docker stop to the launched processes so they shut down cleanly
+  environment:
+    ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+    ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+    FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+    START_SLAM: ${START_SLAM:-false}
+    ROSBRIDGE_PORT: ${ROSBRIDGE_PORT:-9090}
+    WEB_VIDEO_PORT: ${WEB_VIDEO_PORT:-8080}
+    DASHBOARD_PORT: ${DASHBOARD_PORT:-8502}
+  volumes:
+    - models:/root/.cache/huggingface
+    - ros-logs:/root/.ros
+    - orders:/data   # delivery_log.csv: written by the order logger, read by the dashboard
+    - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro   # UDP-only DDS, same for every machine
+
+services:
+  models:
+    <<: *robot
+    profiles: ["setup"]
+    restart: "no"
+    command: ["python3", "scripts/prefetch_models.py"]
+
+  bridge:
+    <<: *robot
+    ipc: shareable   # chat joins this IPC space: ROS 2 shared-memory transport only works inside one
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+      START_SLAM: ${START_SLAM:-false}
+      ROSBRIDGE_PORT: ${ROSBRIDGE_PORT:-9090}
+      WEB_VIDEO_PORT: ${WEB_VIDEO_PORT:-8080}
+      START_DASHBOARD: "false"   # the dashboard is its own service
+    command: ["./app"]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import socket; socket.create_connection(('127.0.0.1', ${ROSBRIDGE_PORT:-9090}), 3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 120s
+
+  dashboard:
+    <<: *robot
+    command: ["bash", "-c", "exec python3 -m streamlit run /ws/src/App/order_logger/dashboard/dashboard.py --server.port=$${DASHBOARD_PORT} --server.address=0.0.0.0 --server.headless=true"]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request,os; urllib.request.urlopen('http://127.0.0.1:%s/_stcore/health' % os.environ.get('DASHBOARD_PORT','8502'), timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+
+  chat:
+    <<: *robot
+    ipc: "service:bridge"
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+      SKIP_CHAT_BRIDGE: "1"   # the bridge service already runs chat_bridge
+    command: ["./chat"]
+    depends_on:
+      bridge:
+        condition: service_healthy   # the phone bridge is up before the chatbot starts
+
+  # ---- The robot side, for the Raspberry Pi. Not started by a plain `docker compose up`.
+  #   docker compose --profile pi up -d robot
+  # Needs the Pi's USB devices (motor board, lidar) and camera, so it runs privileged with /dev.
+  nav:
+    <<: *robot
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+    command: ["ros2", "launch", "andino_navigation", "bringup.launch.py", "map:=HTI.yaml"]
+
+  # ---- Optional, never started by a plain `docker compose up`. Linux with a screen (X11) only.
+  # Two ways to run, app and chat are part of both:
+  #   Real robot  (laptop): docker compose --profile real up -d   # stack + RViz, no Gazebo
+  #               (Pi)    : docker compose --profile pi up -d robot   # only andino_bringup
+  #   Simulation  (laptop): docker compose --profile sim up -d    # stack + Gazebo (andino_gz, with its own RViz)
+  #   xhost +local:root            # once per login, lets containers draw on your screen
+  rviz:
+    <<: *robot
+    profiles: ["gui", "rviz"]
+    restart: "no"
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+      DISPLAY: ${DISPLAY:-:0}
+      QT_X11_NO_MITSHM: "1"
+      LIBGL_ALWAYS_SOFTWARE: ${LIBGL_ALWAYS_SOFTWARE:-0}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
+      - models:/root/.cache/huggingface
+      - ros-logs:/root/.ros
+      - orders:/data
+    command: ["ros2", "launch", "andino_bringup", "rviz.launch.py"]
+
+  robot:
+    profiles: ["pi"]
+    image: bnnasser/delivery-bot-robot:latest
+    pull_policy: missing
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    privileged: true
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds-udp.xml
+    volumes:
+      - /dev:/dev
+      - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
+    command: ["ros2", "launch", "andino_bringup", "andino_robot.launch.py"]
+    healthcheck:
+      # Healthy once the robot description publisher is up. The hardware
+      # drivers (motor board, lidar, camera) also start here; without the
+      # hardware attached they log errors but this node still comes up,
+      # which is what the no-hardware CI smoke checks.
+      test: ["CMD-SHELL", "bash -c 'source /opt/ros/humble/setup.bash && source /ws/install/setup.bash && ros2 node list 2>/dev/null | grep -q robot_state_publisher'"]
+      interval: 15s
+      timeout: 20s
+      retries: 8
+      start_period: 60s
+
+  # Navigation (Nav2 with the HTI map) for the real robot. In the `real` profile, and alone with `nav`.
+
+volumes:
+  models:
+  ros-logs:
+  orders:
