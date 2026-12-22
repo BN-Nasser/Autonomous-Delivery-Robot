@@ -3,7 +3,10 @@ build
 install
 log
 **/__pycache__
+**/node_modules
 mission_proof
-mobile/**/build
+mobile
 docs/assets
 .conda-env
+*.md
+!README.md
