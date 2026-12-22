@@ -553,18 +553,18 @@ else
   fi
 fi
 printf 'DB_CONDA_BASE=%q\nDB_ENV_DIR=%q\n' "$CONDA_BASE" "$ENV_DIR" > "$ENV_FILE"
-REQ_FILES=(requirements.txt requirements.lock requirements-build.txt)
+REQ_FILES=(requirements.txt)
 PY_HASH="$(hash_of "${REQ_FILES[@]}")"
 if stamp_ok pip "$PY_HASH" && [ -f "$ENV_DIR/.deps-ok" ]; then
   ok "already installed for the current requirements"
 else
   # ROS Humble expects setuptools 58.x for ament_python packages. The ROS build
   # tools are installed here too, so colcon and the nodes use the same Python.
-  # Everything is pinned: requirements.lock lists every package (and its version) of this install,
-  # so pip cannot pick a different version of anything, including the ROS build tools.
+  # Everything is pinned in the one requirements.txt: every package of this
+  # install, direct and transitive, with its exact version, including the
+  # ROS build tools, so pip cannot pick a different version of anything.
   "$VPY" -m pip install --upgrade "pip==26.3" "setuptools==58.2.0" "wheel==0.48.0"
-  "$VPY" -m pip install -r requirements-build.txt -c requirements.lock
-  "$VPY" -m pip install -r requirements.txt -c requirements.lock
+  "$VPY" -m pip install -r requirements.txt
   touch "$ENV_DIR/.deps-ok"
   stamp_set pip "$PY_HASH"
 fi
@@ -573,13 +573,13 @@ fi
 # On Python 3.10, TTS==0.22.0 requires numpy==1.22.0 and pandas<2.0, while
 # the main stack is pinned to numpy==1.26.4 and pandas==2.3.3, so installing
 # both into one environment always conflicts. The separate delivery-bot-xtts
-# environment is pinned the same way (requirements-xtts.txt +
-# requirements-xtts.lock), and coqui_tts_node runs xtts_service.py with it.
+# environment is pinned the same way in the one requirements-xtts.txt,
+# and coqui_tts_node runs xtts_service.py with it.
 if [ "$WITH_XTTS" -eq 1 ]; then
   say "Optional Coqui XTTS voice (separate pinned environment 'delivery-bot-xtts')"
   XTTS_ENV_DIR="$CONDA_BASE/envs/delivery-bot-xtts"
   XTTS_PY="$XTTS_ENV_DIR/bin/python"
-  XTTS_HASH="$(hash_of requirements-xtts.txt requirements-xtts.lock)"
+  XTTS_HASH="$(hash_of requirements-xtts.txt)"
   if stamp_ok xtts "$XTTS_HASH" && [ -x "$XTTS_PY" ]; then
     ok "already installed for the current requirements-xtts"
   else
@@ -587,7 +587,7 @@ if [ "$WITH_XTTS" -eq 1 ]; then
       "$CONDA" create -y -n delivery-bot-xtts --override-channels -c conda-forge python=3.10.22 pip=26.3
     fi
     "$XTTS_PY" -m pip install --upgrade "pip==26.3" "setuptools==69.5.1" "wheel==0.48.0"
-    "$XTTS_PY" -m pip install -r requirements-xtts.txt -c requirements-xtts.lock
+    "$XTTS_PY" -m pip install -r requirements-xtts.txt
     stamp_set xtts "$XTTS_HASH"
   fi
   grep -v '^DB_XTTS_PYTHON=' "$ENV_FILE" > "$ENV_FILE.tmp" || true
