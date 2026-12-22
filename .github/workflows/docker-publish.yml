@@ -31,6 +31,7 @@ concurrency:
   group: docker-images-${{ github.ref }}
   cancel-in-progress: false
 env:
+  BUILDKIT_PROGRESS: plain
   IMAGE: bnnasser/delivery-bot
   ROBOT_IMAGE: bnnasser/delivery-bot-robot
 jobs:
@@ -111,19 +112,33 @@ jobs:
         run: docker run --rm ${{ env.IMAGE }}:latest ./install.sh --check
       - name: Simulation stack smoke (bridge + dashboard, headless)
         run: |
-          docker compose -f docker-compose.simulation.yml up -d bridge dashboard
+          # --pull never: smoke the image built above, never a Docker Hub copy.
+          # Every check waits: the dashboard can answer before rosbridge is
+          # listening, so a single immediate socket check races the bridge.
+          docker compose -f docker-compose.simulation.yml up -d --pull never bridge dashboard
           ok=0
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8502/_stcore/health >/dev/null 2>&1; then ok=1; echo "dashboard up after $((i*5))s"; break; fi
             sleep 5
           done
-          docker compose -f docker-compose.simulation.yml ps -a
-          docker compose -f docker-compose.simulation.yml logs bridge dashboard | tail -40
+          bridge_ok=0
+          for i in $(seq 1 60); do
+            if python3 -c "import socket; socket.create_connection(('127.0.0.1', 9090), 3)" 2>/dev/null; then bridge_ok=1; echo "rosbridge port 9090 open after $((i*5))s"; break; fi
+            sleep 5
+          done
+          node_ok=0
+          for i in $(seq 1 24); do
+            docker compose -f docker-compose.simulation.yml exec -T bridge bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 node list' > /tmp/nodes.txt 2>/dev/null || true
+            if grep -qi rosbridge /tmp/nodes.txt; then node_ok=1; break; fi
+            sleep 5
+          done
+          cat /tmp/nodes.txt || true
+          docker compose -f docker-compose.simulation.yml ps -a || true
+          docker compose -f docker-compose.simulation.yml logs bridge dashboard | tail -60 || true
+          docker compose -f docker-compose.simulation.yml down || true
           test "$ok" = 1
-          python3 -c "import socket; socket.create_connection(('127.0.0.1', 9090), 5); print('rosbridge port 9090 open')"
-          docker compose -f docker-compose.simulation.yml exec -T bridge bash -c 'ros2 node list' | tee /tmp/nodes.txt
-          grep -qi rosbridge /tmp/nodes.txt
-          docker compose -f docker-compose.simulation.yml down
+          test "$bridge_ok" = 1
+          test "$node_ok" = 1
       - name: Gazebo Fortress + RViz smoke (virtual screen, software rendering)
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb x11-utils
@@ -131,16 +146,16 @@ jobs:
           sleep 3
           export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
           docker run --rm -e DISPLAY=:99 -e LIBGL_ALWAYS_SOFTWARE=1 -v /tmp/.X11-unix:/tmp/.X11-unix ${{ env.IMAGE }}:latest \
-            bash -c 'ros2 pkg prefix rviz2; ros2 pkg prefix andino_gz; which rviz2 ign; ign gazebo --versions'
+            bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 pkg prefix rviz2; ros2 pkg prefix andino_gz; which rviz2 ign; ign gazebo --versions'
           docker compose -f docker-compose.simulation.yml --profile gui up -d gazebo
           ok=0
           for i in $(seq 1 30); do
             sleep 10
-            if docker compose -f docker-compose.simulation.yml exec -T gazebo bash -c 'ros2 topic list' 2>/dev/null | grep -q '^/clock$\|^/scan$\|^/odom$'; then ok=1; break; fi
+            if docker compose -f docker-compose.simulation.yml exec -T gazebo bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 topic list' 2>/dev/null | grep -q '^/clock$\|^/scan$\|^/odom$'; then ok=1; break; fi
           done
           docker compose -f docker-compose.simulation.yml ps -a
           docker compose -f docker-compose.simulation.yml logs gazebo | tail -60
-          docker compose -f docker-compose.simulation.yml exec -T gazebo bash -c 'ros2 topic list; ros2 node list' || true
+          docker compose -f docker-compose.simulation.yml exec -T gazebo bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 topic list; ros2 node list' || true
           DISPLAY=:99 xwininfo -root -tree | grep -iE 'gazebo|rviz' | head -5 || true
           docker compose -f docker-compose.simulation.yml --profile gui down
           test "$ok" = 1
@@ -176,7 +191,7 @@ jobs:
           docker rmi ${{ env.IMAGE }}:latest || true
           docker pull ${{ env.IMAGE }}:simulation
           docker image inspect ${{ env.IMAGE }}:simulation --format 'pulled image size bytes: {{.Size}}'
-          docker run --rm ${{ env.IMAGE }}:simulation bash -c 'ros2 pkg prefix andino_gz; ros2 pkg prefix rviz2; ign gazebo --versions'
+          docker run --rm ${{ env.IMAGE }}:simulation bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 pkg prefix andino_gz; ros2 pkg prefix rviz2; ign gazebo --versions'
           {
             echo "### ${{ env.IMAGE }}"
             echo "- tags: latest, simulation, ${{ github.sha }} (linux/amd64)"
@@ -211,23 +226,33 @@ jobs:
           cache-from: type=gha,scope=robot
           cache-to: type=gha,mode=max,scope=robot
       - name: Robot launch file loads
-        run: docker run --rm ${{ env.ROBOT_IMAGE }}:latest ros2 launch andino_bringup andino_robot.launch.py --show-args
+        run: docker run --rm ${{ env.ROBOT_IMAGE }}:latest bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 launch andino_bringup andino_robot.launch.py --show-args'
       - name: No-hardware smoke (nodes come up without motor board, lidar or camera)
         run: |
-          docker compose -f docker-compose.robot.yml --profile pi up -d robot
+          # --pull never: smoke the image built above. Health is read with
+          # docker inspect (compose ps --format fields vary by version), and
+          # every probe is failure-tolerant so diagnostics always print.
+          docker compose -f docker-compose.robot.yml --profile pi up -d --pull never robot
           ok=0
-          for i in $(seq 1 24); do
+          for i in $(seq 1 36); do
             sleep 10
-            h=$(docker compose -f docker-compose.robot.yml --profile pi ps --format '{{.Health}}' robot 2>/dev/null | head -1)
+            cid=$(docker compose -f docker-compose.robot.yml --profile pi ps -q robot 2>/dev/null | head -1 || true)
+            h=""
+            if [ -n "$cid" ]; then h=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$cid" 2>/dev/null || true); fi
             echo "robot health: ${h:-starting}"
             if [ "$h" = healthy ]; then ok=1; break; fi
           done
-          docker compose -f docker-compose.robot.yml --profile pi ps -a
-          docker compose -f docker-compose.robot.yml --profile pi logs robot | tail -60
-          docker compose -f docker-compose.robot.yml --profile pi exec -T robot bash -c 'ros2 node list; ros2 topic list' | tee /tmp/robot-nodes.txt || true
-          grep -q robot_state_publisher /tmp/robot-nodes.txt
-          grep -q '^/robot_description$' /tmp/robot-nodes.txt
-          docker compose -f docker-compose.robot.yml --profile pi down
+          node_ok=0
+          for i in $(seq 1 24); do
+            docker compose -f docker-compose.robot.yml --profile pi exec -T robot bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 node list; ros2 topic list' > /tmp/robot-nodes.txt 2>/dev/null || true
+            if grep -q robot_state_publisher /tmp/robot-nodes.txt && grep -q '^/robot_description$' /tmp/robot-nodes.txt; then node_ok=1; break; fi
+            sleep 5
+          done
+          cat /tmp/robot-nodes.txt || true
+          docker compose -f docker-compose.robot.yml --profile pi ps -a || true
+          docker compose -f docker-compose.robot.yml --profile pi logs robot | tail -80 || true
+          docker compose -f docker-compose.robot.yml --profile pi down || true
+          test "$node_ok" = 1
           test "$ok" = 1
       - name: Check Docker Hub secrets are present (values are never printed)
         env:
@@ -264,7 +289,7 @@ jobs:
           docker rmi ${{ env.ROBOT_IMAGE }}:latest || true
           docker pull ${{ env.ROBOT_IMAGE }}:robot
           docker image inspect ${{ env.ROBOT_IMAGE }}:robot --format 'pulled image size bytes: {{.Size}}'
-          docker run --rm ${{ env.ROBOT_IMAGE }}:robot ros2 launch andino_bringup andino_robot.launch.py --show-args | head -20
+          docker run --rm ${{ env.ROBOT_IMAGE }}:robot bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 launch andino_bringup andino_robot.launch.py --show-args' | head -20
           {
             echo "### ${{ env.ROBOT_IMAGE }}"
             echo "- tags: latest, robot, ${{ github.sha }} (linux/amd64 + linux/arm64)"

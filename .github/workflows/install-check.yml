@@ -25,15 +25,19 @@ jobs:
           /tmp/v/bin/pip install -r requirements-build.txt -r requirements.txt -c requirements.lock | tee /tmp/pip.log
           if grep "Attempting uninstall" /tmp/pip.log | grep -vE ": (pip|setuptools|wheel)$" | grep -q .; then echo "pip replaced a package it had just installed"; exit 1; fi
           /tmp/v/bin/pip check
-      - name: Every package is pinned, and the lock file matches a fresh resolve
+      - name: Every package is pinned, and the lock file is complete and self-consistent
         run: |
           # base images are pinned by digest
           ! grep -h '^FROM' Dockerfile Dockerfile.robot | grep -v '@sha256:'
           # direct requirements must all be exact (==)
           ! grep -vE '^\s*(#|$)' requirements.txt requirements-build.txt src/App/order_logger/dashboard/requirements.txt | grep -v '=='
-          # the lock is complete and current: resolving again gives the same list
+          # The lock is complete and self-consistent: resolving with the lock
+          # as constraints reproduces it exactly. (An unconstrained fresh
+          # resolve is NOT compared: upstream releases new transitive versions
+          # almost daily, which would fail CI even though the pinned install
+          # above is exactly what users get. Regenerate the lock on purpose.)
           pip install -q uv
-          uv pip compile requirements.txt requirements-build.txt -c <(echo "setuptools==58.2.0") --python-version 3.10 --python-platform x86_64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh.lock
+          uv pip compile requirements.txt requirements-build.txt -c requirements.lock -c <(echo "setuptools==58.2.0") --python-version 3.10 --python-platform x86_64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh.lock
           diff <(grep -v '^#' requirements.lock | grep -v '^$') /tmp/fresh.lock
           # every installed package in the clean venv is in the lock, with the same version
           /tmp/v/bin/pip freeze | tr 'A-Z_' 'a-z-' | sort > /tmp/installed.txt
@@ -421,7 +425,7 @@ jobs:
           test "$n" = "bridge chat dashboard "
       - name: Viewer tools exist in the image (RViz, ros2 CLI)
         run: |
-          docker run --rm --entrypoint /usr/local/bin/entrypoint.sh bnnasser/delivery-bot:latest bash -c 'ros2 pkg prefix rviz2 && ros2 pkg prefix andino_bringup && which rviz2' || echo "NOTE: rviz2 is not in the image"
+          docker run --rm --entrypoint /usr/local/bin/entrypoint.sh bnnasser/delivery-bot:latest bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 pkg prefix rviz2 && ros2 pkg prefix andino_bringup && which rviz2' || echo "NOTE: rviz2 is not in the image"
       - name: A separate container discovers the stack over host networking
         run: |
           # UDP-only DDS profile: like a Raspberry Pi on another machine, which cannot use the
@@ -441,7 +445,7 @@ jobs:
           peer_default() { docker run --rm --network host --entrypoint /usr/local/bin/entrypoint.sh -e ROS_DOMAIN_ID=0 bnnasser/delivery-bot:latest "$@"; }
           echo "---- peer with DEFAULT DDS settings (like a host-side RViz, Gazebo or ros2 CLI)"
           for i in $(seq 1 12); do
-            peer_default bash -c 'ros2 daemon stop >/dev/null 2>&1; ros2 node list' > /tmp/peer_default.txt 2>&1 || true
+            peer_default bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 daemon stop >/dev/null 2>&1; ros2 node list' > /tmp/peer_default.txt 2>&1 || true
             grep -q rosbridge_websocket /tmp/peer_default.txt && grep -q llama_node /tmp/peer_default.txt && break
             sleep 10
           done
@@ -450,7 +454,7 @@ jobs:
           grep -q llama_node /tmp/peer_default.txt
           echo "---- peer with UDP-only DDS (as a separate machine would be)"
           for i in $(seq 1 12); do
-            peer bash -c 'ros2 daemon stop >/dev/null 2>&1; ros2 node list' > /tmp/peer_nodes.txt 2>&1 || true
+            peer bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 daemon stop >/dev/null 2>&1; ros2 node list' > /tmp/peer_nodes.txt 2>&1 || true
             grep -q rosbridge_websocket /tmp/peer_nodes.txt && grep -q llama_node /tmp/peer_nodes.txt && break
             sleep 10
           done
@@ -458,7 +462,7 @@ jobs:
           grep -q rosbridge_websocket /tmp/peer_nodes.txt
           grep -q order_logger_node /tmp/peer_nodes.txt
           grep -q llama_node /tmp/peer_nodes.txt
-          peer ros2 topic list | tee /tmp/peer_topics.txt
+          peer bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 topic list' | tee /tmp/peer_topics.txt
           grep -q '^/rosout$' /tmp/peer_topics.txt
           peer bash -c 'exec 3<>/dev/tcp/127.0.0.1/9090' && echo "rosbridge port 9090 reachable from the peer"
           peer bash -c 'curl -fsS http://127.0.0.1:8502/_stcore/health' && echo "dashboard reachable from the peer"
@@ -466,18 +470,18 @@ jobs:
         run: |
           peer() { docker run --rm --network host -v /tmp/udp_only.xml:/tmp/udp_only.xml --entrypoint /usr/local/bin/entrypoint.sh -e ROS_DOMAIN_ID=0 -e FASTRTPS_DEFAULT_PROFILES_FILE=/tmp/udp_only.xml bnnasser/delivery-bot:latest "$@"; }
           # peer -> stack
-          docker compose exec -T bridge /usr/local/bin/entrypoint.sh timeout 60 ros2 topic echo --once /peer_to_robot std_msgs/msg/String > /tmp/to_robot.txt 2>&1 &
+          docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; timeout 60 ros2 topic echo --once /peer_to_robot std_msgs/msg/String' > /tmp/to_robot.txt 2>&1 &
           l1=$!
           sleep 8
-          peer ros2 topic pub -r 2 --times 40 /peer_to_robot std_msgs/msg/String "{data: hello-from-the-peer}" > /dev/null 2>&1 || true
+          peer bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 topic pub -r 2 --times 40 /peer_to_robot std_msgs/msg/String "{data: hello-from-the-peer}"' > /dev/null 2>&1 || true
           wait $l1 || true
           cat /tmp/to_robot.txt
           grep -q hello-from-the-peer /tmp/to_robot.txt
           # stack -> peer
-          peer timeout 60 ros2 topic echo --once /robot_to_peer std_msgs/msg/String > /tmp/to_peer.txt 2>&1 &
+          peer bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; timeout 60 ros2 topic echo --once /robot_to_peer std_msgs/msg/String' > /tmp/to_peer.txt 2>&1 &
           l2=$!
           sleep 8
-          docker compose exec -T bridge /usr/local/bin/entrypoint.sh ros2 topic pub -r 2 --times 40 /robot_to_peer std_msgs/msg/String "{data: hello-from-the-robot}" > /dev/null 2>&1 || true
+          docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 topic pub -r 2 --times 40 /robot_to_peer std_msgs/msg/String "{data: hello-from-the-robot}"' > /dev/null 2>&1 || true
           wait $l2 || true
           cat /tmp/to_peer.txt
           grep -q hello-from-the-robot /tmp/to_peer.txt
@@ -509,14 +513,14 @@ jobs:
         run: docker compose build
       - name: The tools are in the image
         run: |
-          docker compose run --rm --no-deps bridge bash -c 'ros2 pkg prefix rviz2; ros2 pkg prefix andino_gz; ros2 pkg prefix andino_bringup; which rviz2 ign; ign gazebo --versions'
+          docker compose run --rm --no-deps bridge bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 pkg prefix rviz2; ros2 pkg prefix andino_gz; ros2 pkg prefix andino_bringup; which rviz2 ign; ign gazebo --versions'
       - name: "Pi-side launch file, arguments and imports (no hardware)"
         run: |
-          docker compose run --rm --no-deps bridge ros2 launch andino_bringup andino_robot.launch.py --show-args
+          docker compose run --rm --no-deps bridge bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 launch andino_bringup andino_robot.launch.py --show-args'
       - name: "Pi-side launch with no hardware attached (informational, what starts and what fails)"
         continue-on-error: true
         run: |
-          docker compose run --rm --no-deps bridge bash -c 'timeout 40 ros2 launch andino_bringup andino_robot.launch.py include_camera:=False include_rplidar:=False 2>&1 | tail -60; ros2 node list' || true
+          docker compose run --rm --no-deps bridge bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; timeout 40 ros2 launch andino_bringup andino_robot.launch.py include_camera:=False include_rplidar:=False 2>&1 | tail -60; ros2 node list' || true
       - name: RViz starts from the compose service and stays up
         run: |
           docker compose --profile rviz up -d rviz
@@ -534,11 +538,11 @@ jobs:
           ok=0
           for i in $(seq 1 30); do
             sleep 10
-            if docker compose exec -T gazebo bash -c 'source /opt/ros/humble/setup.bash; ros2 topic list' 2>/dev/null | grep -q '^/clock$\|^/scan$\|^/odom$'; then ok=1; break; fi
+            if docker compose exec -T gazebo bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 topic list' 2>/dev/null | grep -q '^/clock$\|^/scan$\|^/odom$'; then ok=1; break; fi
           done
           docker compose ps -a gazebo
           docker compose logs gazebo | tail -60
-          docker compose exec -T gazebo bash -c 'ros2 topic list; ros2 node list' || true
+          docker compose exec -T gazebo bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 topic list; ros2 node list' || true
           docker compose --profile gazebo down
           test "$ok" = 1
       - name: The default stack is unchanged by the optional services
@@ -614,8 +618,8 @@ jobs:
           done
           sleep 30
           peer() { docker run --rm --network host --ipc host --entrypoint /usr/local/bin/entrypoint.sh -e ROS_DOMAIN_ID=0 bnnasser/delivery-bot:latest "$@"; }
-          peer bash -c 'ros2 daemon stop >/dev/null 2>&1; ros2 node list' | tee /tmp/A_nodes.txt
-          docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'ros2 node list; ros2 lifecycle get /llama/llama_node' | tee /tmp/A_inner.txt
+          peer bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 daemon stop >/dev/null 2>&1; ros2 node list' | tee /tmp/A_nodes.txt
+          docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 node list; ros2 lifecycle get /llama/llama_node' | tee /tmp/A_inner.txt
           RES_A=fail
           grep -q rosbridge_websocket /tmp/A_nodes.txt && grep -q llama_node /tmp/A_nodes.txt && grep -qi 'active\|inactive\|unconfigured' /tmp/A_inner.txt && RES_A=ok
           echo "OPTION A RESULT: $RES_A"
@@ -632,8 +636,8 @@ jobs:
           sleep 30
           peer() { docker run --rm --network host --entrypoint /usr/local/bin/entrypoint.sh -e ROS_DOMAIN_ID=0 bnnasser/delivery-bot:latest "$@"; }
           for i in 1 2 3 4 5 6; do
-            peer bash -c 'ros2 daemon stop >/dev/null 2>&1; ros2 node list' | tee /tmp/C_nodes.txt
-            docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'ros2 node list; ros2 lifecycle get /llama/llama_node' | tee /tmp/C_inner.txt
+            peer bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 daemon stop >/dev/null 2>&1; ros2 node list' | tee /tmp/C_nodes.txt
+            docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 node list; ros2 lifecycle get /llama/llama_node' | tee /tmp/C_inner.txt
             grep -q llama_node /tmp/C_nodes.txt && grep -qi 'active\|inactive\|unconfigured' /tmp/C_inner.txt && break
             sleep 10
           done
@@ -641,13 +645,13 @@ jobs:
           grep -q llama_node /tmp/C_nodes.txt
           grep -qi 'active\|inactive\|unconfigured' /tmp/C_inner.txt
           # both directions with default-settings peer
-          docker compose exec -T bridge /usr/local/bin/entrypoint.sh timeout 60 ros2 topic echo --once /peer_to_robot std_msgs/msg/String > /tmp/C_to_robot.txt 2>&1 &
+          docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; timeout 60 ros2 topic echo --once /peer_to_robot std_msgs/msg/String' > /tmp/C_to_robot.txt 2>&1 &
           l1=$!; sleep 8
-          peer ros2 topic pub -r 2 --times 40 /peer_to_robot std_msgs/msg/String "{data: hello-from-the-peer}" > /dev/null 2>&1 || true
+          peer bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 topic pub -r 2 --times 40 /peer_to_robot std_msgs/msg/String "{data: hello-from-the-peer}"' > /dev/null 2>&1 || true
           wait $l1 || true; cat /tmp/C_to_robot.txt; grep -q hello-from-the-peer /tmp/C_to_robot.txt
-          peer timeout 60 ros2 topic echo --once /robot_to_peer std_msgs/msg/String > /tmp/C_to_peer.txt 2>&1 &
+          peer bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; timeout 60 ros2 topic echo --once /robot_to_peer std_msgs/msg/String' > /tmp/C_to_peer.txt 2>&1 &
           l2=$!; sleep 8
-          docker compose exec -T bridge /usr/local/bin/entrypoint.sh ros2 topic pub -r 2 --times 40 /robot_to_peer std_msgs/msg/String "{data: hello-from-the-robot}" > /dev/null 2>&1 || true
+          docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 topic pub -r 2 --times 40 /robot_to_peer std_msgs/msg/String "{data: hello-from-the-robot}"' > /dev/null 2>&1 || true
           wait $l2 || true; cat /tmp/C_to_peer.txt; grep -q hello-from-the-robot /tmp/C_to_peer.txt
           echo "OPTION C RESULT: ok"
           docker compose -f docker-compose.yml -f /tmp/ov-udp.yml stop -t 60
@@ -668,7 +672,7 @@ jobs:
       - name: Build the robot image
         run: docker compose --profile pi build robot
       - name: The Pi launch file loads
-        run: docker compose --profile pi run --rm --no-deps robot ros2 launch andino_bringup andino_robot.launch.py --show-args
+        run: docker compose --profile pi run --rm --no-deps robot bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 launch andino_bringup andino_robot.launch.py --show-args'
       - name: Start the laptop bridge and the robot container together
         run: |
           docker compose build bridge
@@ -684,7 +688,7 @@ jobs:
         run: |
           # discovery of the other container's topics can take a few seconds after its nodes show up
           for i in $(seq 1 12); do
-            docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'ros2 daemon stop >/dev/null 2>&1; ros2 node list; sleep 3; ros2 topic list' > /tmp/seen.txt || true
+            docker compose exec -T bridge /usr/local/bin/entrypoint.sh bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 daemon stop >/dev/null 2>&1; ros2 node list; sleep 3; ros2 topic list' > /tmp/seen.txt || true
             grep -q robot_state_publisher /tmp/seen.txt && grep -q '^/robot_description$' /tmp/seen.txt && break
             sleep 5
           done
@@ -694,7 +698,7 @@ jobs:
           grep -q rosbridge_websocket /tmp/seen.txt
       - name: A plain container with default DDS settings sees both the stack and the robot
         run: |
-          docker run --rm --network host --entrypoint /usr/local/bin/entrypoint.sh -e ROS_DOMAIN_ID=0 -e FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fastdds-udp.xml -v "$PWD/docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro" bnnasser/delivery-bot:latest bash -c 'ros2 daemon stop >/dev/null 2>&1; ros2 node list' | tee /tmp/peer_seen.txt
+          docker run --rm --network host --entrypoint /usr/local/bin/entrypoint.sh -e ROS_DOMAIN_ID=0 -e FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fastdds-udp.xml -v "$PWD/docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro" bnnasser/delivery-bot:latest bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 daemon stop >/dev/null 2>&1; ros2 node list' | tee /tmp/peer_seen.txt
           grep -q robot_state_publisher /tmp/peer_seen.txt
           grep -q rosbridge_websocket /tmp/peer_seen.txt
       - name: Clean shutdown
