@@ -1,0 +1,341 @@
+name: Docker images
+# Builds every image, smoke-tests it, and only then pushes it to Docker Hub:
+#   bnnasser/delivery-bot:latest        main stack, linux/amd64 (also :simulation)
+#   bnnasser/delivery-bot:gpu           same stack built with CUDA, linux/amd64
+#   bnnasser/delivery-bot-robot:latest  Raspberry Pi drivers, linux/amd64 + linux/arm64 (also :robot)
+# Each image also gets a :<commit-sha> tag. Pull instead of building:
+#   docker pull bnnasser/delivery-bot:latest
+#   docker pull bnnasser/delivery-bot-robot:latest
+# Needs two repository secrets (Settings -> Secrets and variables -> Actions):
+# DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token with
+# Repo Read & Write). The token is only ever read from secrets here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - 'Dockerfile.robot'
+      - 'install.sh'
+      - 'install_deps.sh'
+      - 'environment.yml'
+      - 'requirements*.txt'
+      - 'requirements.lock'
+      - 'src/**'
+      - 'scripts/**'
+      - 'docker/**'
+      - 'docker-compose*.yml'
+      - '.dockerignore'
+      - '.github/workflows/docker-publish.yml'
+  workflow_dispatch:
+concurrency:
+  group: docker-images-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  IMAGE: bnnasser/delivery-bot
+  ROBOT_IMAGE: bnnasser/delivery-bot-robot
+jobs:
+  checks:
+    # Fast gates before any long build: installer routing on a non-22.04
+    # system (must go to Docker and must NOT download Conda), compose files
+    # for both modes, and shell syntax/lint.
+    name: checks (installer routing + compose)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax and lint
+        run: |
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          bash -n install.sh install_deps.sh scripts/compose-mode.sh docker-sim docker-real
+          shellcheck -x install.sh scripts/compose-mode.sh
+      - name: "Ubuntu 24.04: installer routes to Docker and downloads no Conda"
+        run: |
+          test ! -e "$HOME/miniconda3"
+          DRY_RUN=1 ./install.sh | tee /tmp/route-sim.log
+          grep -q "Conda will not be downloaded" /tmp/route-sim.log
+          grep -q "docker compose -f docker-compose.simulation.yml" /tmp/route-sim.log
+          DRY_RUN=1 ./install.sh --docker-real | tee /tmp/route-real.log
+          grep -q "docker compose -f docker-compose.robot.yml" /tmp/route-real.log
+          test ! -e "$HOME/miniconda3"
+          test ! -e .conda-env
+          echo "no Conda was downloaded on Ubuntu 24.04"
+      - name: "--check is read-only and installs nothing"
+        run: |
+          if ./install.sh --check > /tmp/check.log 2>&1; then echo "check should fail without Humble"; exit 1; fi
+          grep -q "read-only, nothing will be installed" /tmp/check.log
+          test ! -e "$HOME/miniconda3"
+      - name: Compose files are valid for both modes (and GPU)
+        run: |
+          docker compose -f docker-compose.simulation.yml config -q
+          docker compose -f docker-compose.simulation.yml --profile gui config -q
+          docker compose -f docker-compose.robot.yml config -q
+          docker compose -f docker-compose.robot.yml --profile gui --profile pi config -q
+          docker compose -f docker-compose.simulation.yml -f docker-compose.gpu.yml config -q
+          docker compose -f docker-compose.robot.yml -f docker-compose.gpu.yml config -q
+          docker compose config -q
+          test "$(docker compose -f docker-compose.simulation.yml config --services | sort | tr '\n' ' ')" = "bridge chat dashboard "
+          test "$(docker compose -f docker-compose.simulation.yml --profile gui config --services | sort | tr '\n' ' ')" = "bridge chat dashboard gazebo "
+          test "$(docker compose -f docker-compose.robot.yml config --services | sort | tr '\n' ' ')" = "bridge chat dashboard nav "
+          test "$(docker compose -f docker-compose.robot.yml --profile pi config --services | sort | tr '\n' ' ')" = "bridge chat dashboard nav robot "
+          test "$(DRY_RUN=1 ./docker-sim --gui | head -1)" = "docker compose -f docker-compose.simulation.yml pull"
+          test "$(DRY_RUN=1 ./docker-real --pi | sed -n 2p)" = "docker compose -f docker-compose.robot.yml --profile pi up -d robot"
+
+  main-image:
+    name: delivery-bot (linux/amd64, simulation + real laptop stack)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force
+          df -h /
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image (not pushed yet)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:latest
+          cache-from: type=gha,scope=main
+          cache-to: type=gha,mode=max,scope=main
+      - name: Image size and build context
+        run: |
+          docker image inspect ${{ env.IMAGE }}:latest --format 'image size bytes: {{.Size}}'
+          du -sh --exclude=.git . || true
+      - name: Self-check inside the image
+        run: docker run --rm ${{ env.IMAGE }}:latest ./install.sh --check
+      - name: Simulation stack smoke (bridge + dashboard, headless)
+        run: |
+          docker compose -f docker-compose.simulation.yml up -d bridge dashboard
+          ok=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8502/_stcore/health >/dev/null 2>&1; then ok=1; echo "dashboard up after $((i*5))s"; break; fi
+            sleep 5
+          done
+          docker compose -f docker-compose.simulation.yml ps -a
+          docker compose -f docker-compose.simulation.yml logs bridge dashboard | tail -40
+          test "$ok" = 1
+          python3 -c "import socket; socket.create_connection(('127.0.0.1', 9090), 5); print('rosbridge port 9090 open')"
+          docker compose -f docker-compose.simulation.yml exec -T bridge bash -c 'ros2 node list' | tee /tmp/nodes.txt
+          grep -qi rosbridge /tmp/nodes.txt
+          docker compose -f docker-compose.simulation.yml down
+      - name: Gazebo Fortress + RViz smoke (virtual screen, software rendering)
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb x11-utils
+          Xvfb :99 -ac -screen 0 1280x800x24 +extension GLX +render -noreset > /tmp/xvfb.log 2>&1 &
+          sleep 3
+          export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
+          docker run --rm -e DISPLAY=:99 -e LIBGL_ALWAYS_SOFTWARE=1 -v /tmp/.X11-unix:/tmp/.X11-unix ${{ env.IMAGE }}:latest \
+            bash -c 'ros2 pkg prefix rviz2; ros2 pkg prefix andino_gz; which rviz2 ign; ign gazebo --versions'
+          docker compose -f docker-compose.simulation.yml --profile gui up -d gazebo
+          ok=0
+          for i in $(seq 1 30); do
+            sleep 10
+            if docker compose -f docker-compose.simulation.yml exec -T gazebo bash -c 'ros2 topic list' 2>/dev/null | grep -q '^/clock$\|^/scan$\|^/odom$'; then ok=1; break; fi
+          done
+          docker compose -f docker-compose.simulation.yml ps -a
+          docker compose -f docker-compose.simulation.yml logs gazebo | tail -60
+          docker compose -f docker-compose.simulation.yml exec -T gazebo bash -c 'ros2 topic list; ros2 node list' || true
+          DISPLAY=:99 xwininfo -root -tree | grep -iE 'gazebo|rviz' | head -5 || true
+          docker compose -f docker-compose.simulation.yml --profile gui down
+          test "$ok" = 1
+      - name: Check Docker Hub secrets are present (values are never printed)
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          test -n "$DOCKERHUB_USERNAME" || { echo "missing repository secret DOCKERHUB_USERNAME"; exit 1; }
+          test -n "$DOCKERHUB_TOKEN" || { echo "missing repository secret DOCKERHUB_TOKEN"; exit 1; }
+          echo "Docker Hub secrets are present"
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push the tested image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:simulation
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=main
+          cache-to: type=gha,mode=max,scope=main
+      - name: Pull the published image back and smoke it
+        run: |
+          docker rmi ${{ env.IMAGE }}:latest || true
+          docker pull ${{ env.IMAGE }}:simulation
+          docker image inspect ${{ env.IMAGE }}:simulation --format 'pulled image size bytes: {{.Size}}'
+          docker run --rm ${{ env.IMAGE }}:simulation bash -c 'ros2 pkg prefix andino_gz; ros2 pkg prefix rviz2; ign gazebo --versions'
+          {
+            echo "### ${{ env.IMAGE }}"
+            echo "- tags: latest, simulation, ${{ github.sha }} (linux/amd64)"
+            echo "- digest: ${{ steps.push.outputs.digest }}"
+            echo "- https://hub.docker.com/r/bnnasser/delivery-bot"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  robot-image:
+    name: delivery-bot-robot (linux/amd64 + linux/arm64, Raspberry Pi)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force
+          df -h /
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the robot image for amd64 (not pushed yet)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.robot
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.ROBOT_IMAGE }}:latest
+          cache-from: type=gha,scope=robot
+          cache-to: type=gha,mode=max,scope=robot
+      - name: Robot launch file loads
+        run: docker run --rm ${{ env.ROBOT_IMAGE }}:latest ros2 launch andino_bringup andino_robot.launch.py --show-args
+      - name: No-hardware smoke (nodes come up without motor board, lidar or camera)
+        run: |
+          docker compose -f docker-compose.robot.yml --profile pi up -d robot
+          ok=0
+          for i in $(seq 1 24); do
+            sleep 10
+            h=$(docker compose -f docker-compose.robot.yml --profile pi ps --format '{{.Health}}' robot 2>/dev/null | head -1)
+            echo "robot health: ${h:-starting}"
+            if [ "$h" = healthy ]; then ok=1; break; fi
+          done
+          docker compose -f docker-compose.robot.yml --profile pi ps -a
+          docker compose -f docker-compose.robot.yml --profile pi logs robot | tail -60
+          docker compose -f docker-compose.robot.yml --profile pi exec -T robot bash -c 'ros2 node list; ros2 topic list' | tee /tmp/robot-nodes.txt || true
+          grep -q robot_state_publisher /tmp/robot-nodes.txt
+          grep -q '^/robot_description$' /tmp/robot-nodes.txt
+          docker compose -f docker-compose.robot.yml --profile pi down
+          test "$ok" = 1
+      - name: Check Docker Hub secrets are present (values are never printed)
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          test -n "$DOCKERHUB_USERNAME" || { echo "missing repository secret DOCKERHUB_USERNAME"; exit 1; }
+          test -n "$DOCKERHUB_TOKEN" || { echo "missing repository secret DOCKERHUB_TOKEN"; exit 1; }
+          echo "Docker Hub secrets are present"
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push both architectures
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.robot
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.ROBOT_IMAGE }}:latest
+            ${{ env.ROBOT_IMAGE }}:robot
+            ${{ env.ROBOT_IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=robot
+          cache-to: type=gha,mode=max,scope=robot
+      - name: Pull the published image back and verify both architectures
+        run: |
+          docker buildx imagetools inspect ${{ env.ROBOT_IMAGE }}:robot | tee /tmp/robot-manifest.txt
+          grep -q 'linux/amd64' /tmp/robot-manifest.txt
+          grep -q 'linux/arm64' /tmp/robot-manifest.txt
+          docker rmi ${{ env.ROBOT_IMAGE }}:latest || true
+          docker pull ${{ env.ROBOT_IMAGE }}:robot
+          docker image inspect ${{ env.ROBOT_IMAGE }}:robot --format 'pulled image size bytes: {{.Size}}'
+          docker run --rm ${{ env.ROBOT_IMAGE }}:robot ros2 launch andino_bringup andino_robot.launch.py --show-args | head -20
+          {
+            echo "### ${{ env.ROBOT_IMAGE }}"
+            echo "- tags: latest, robot, ${{ github.sha }} (linux/amd64 + linux/arm64)"
+            echo "- digest: ${{ steps.push.outputs.digest }}"
+            echo "- https://hub.docker.com/r/bnnasser/delivery-bot-robot"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  gpu-image:
+    name: delivery-bot:gpu (linux/amd64, CUDA chatbot)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force
+          df -h /
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the GPU image (not pushed yet)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          load: true
+          build-args: |
+            DELIVERYBOT_CUDA=ON
+          tags: ${{ env.IMAGE }}:gpu
+          cache-from: type=gha,scope=gpu
+          cache-to: type=gha,mode=max,scope=gpu
+      - name: CUDA libraries are in the image (no GPU on the runner to run them)
+        run: |
+          docker image inspect ${{ env.IMAGE }}:gpu --format 'image size bytes: {{.Size}}'
+          docker run --rm ${{ env.IMAGE }}:gpu bash -c 'find /ws/install -name "*ggml*cuda*" | head; test -n "$(find /ws/install -name "*ggml*cuda*" -print -quit)"'
+      - name: Check Docker Hub secrets are present (values are never printed)
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          test -n "$DOCKERHUB_USERNAME" || { echo "missing repository secret DOCKERHUB_USERNAME"; exit 1; }
+          test -n "$DOCKERHUB_TOKEN" || { echo "missing repository secret DOCKERHUB_TOKEN"; exit 1; }
+          echo "Docker Hub secrets are present"
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push the tested GPU image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            DELIVERYBOT_CUDA=ON
+          tags: |
+            ${{ env.IMAGE }}:gpu
+            ${{ env.IMAGE }}:gpu-${{ github.sha }}
+          cache-from: type=gha,scope=gpu
+          cache-to: type=gha,mode=max,scope=gpu
+      - name: Pull the published GPU image back
+        run: |
+          docker rmi ${{ env.IMAGE }}:gpu || true
+          docker pull ${{ env.IMAGE }}:gpu
+          docker image inspect ${{ env.IMAGE }}:gpu --format 'pulled image size bytes: {{.Size}}'
+          {
+            echo "### ${{ env.IMAGE }}:gpu"
+            echo "- tags: gpu, gpu-${{ github.sha }} (linux/amd64, CUDA build; GPU runtime needs an NVIDIA host)"
+            echo "- digest: ${{ steps.push.outputs.digest }}"
+          } >> "$GITHUB_STEP_SUMMARY"
