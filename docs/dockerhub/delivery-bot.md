@@ -44,7 +44,7 @@ On a Linux desktop, run `xhost +local:root` once before using `--gui` so the Gaz
 ```bash
 docker pull bnnasser/delivery-bot:latest
 docker pull bnnasser/delivery-bot:1.0.0
-docker pull bnnasser/delivery-bot:gpu-1.0.0
+docker pull bnnasser/delivery-bot:1.0.0-gpu
 ```
 
 Pulling alone does not start the stack — use the Compose files and launchers from the repository above so the bridge, dashboard, chatbot and navigation services start together with the right networking and volumes.
@@ -54,18 +54,18 @@ Pulling alone does not start the stack — use the Compose files and launchers f
 | Tag | What it is | Architecture |
 | --- | --- | --- |
 | `1.0.0` | Current fixed release of the main stack | `linux/amd64` |
+| `1.0` | Newest 1.0.x release | `linux/amd64` |
+| `1` | Newest 1.x release | `linux/amd64` |
 | `latest` | Newest successful release | `linux/amd64` |
-| `simulation` | Alias that moves with `latest` | `linux/amd64` |
-| `gpu-1.0.0` | Same stack with the chatbot built for CUDA | `linux/amd64` |
+| `1.0.0-gpu` | Same stack with the chatbot built for CUDA | `linux/amd64` |
 | `gpu` | Newest GPU release | `linux/amd64` |
-| `<commit-sha>` / `gpu-<commit-sha>` | Exact build from one source commit | `linux/amd64` |
 
-Version tags are fixed once published; `latest`, `simulation` and `gpu` move to the newest successful release. Pin a release from the repository launchers with:
+Version tags are fixed once published; `1.0`, `1`, `latest` and `gpu` move to the newest successful release. Pin a release from the repository launchers with:
 
 ```bash
 DELIVERYBOT_VERSION=1.0.0 ./docker-sim --gui
 DELIVERYBOT_VERSION=1.0.0 ./docker-real --gui
-# GPU Compose override: DELIVERYBOT_GPU_TAG=gpu-1.0.0
+# GPU Compose override: DELIVERYBOT_GPU_TAG=1.0.0-gpu
 ```
 
 ## What is inside

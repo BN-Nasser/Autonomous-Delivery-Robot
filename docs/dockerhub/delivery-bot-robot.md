@@ -54,11 +54,11 @@ Pulling alone does not start the drivers — use `./docker-real --pi` from the r
 | Tag | What it is | Architectures |
 | --- | --- | --- |
 | `1.0.0` | Current fixed release of the robot drivers | `linux/amd64`, `linux/arm64` |
+| `1.0` | Newest 1.0.x release | `linux/amd64`, `linux/arm64` |
+| `1` | Newest 1.x release | `linux/amd64`, `linux/arm64` |
 | `latest` | Newest successful release | `linux/amd64`, `linux/arm64` |
-| `robot` | Alias that moves with `latest` | `linux/amd64`, `linux/arm64` |
-| `<commit-sha>` | Exact build from one source commit | `linux/amd64`, `linux/arm64` |
 
-The `linux/arm64` build is the one that runs on the Raspberry Pi; the `linux/amd64` build lets you smoke-test the same drivers on a laptop. Version tags are fixed once published; `latest` and `robot` move to the newest successful release. Pin a release with:
+The `linux/arm64` build is the one that runs on the Raspberry Pi; the `linux/amd64` build lets you smoke-test the same drivers on a laptop. Version tags are fixed once published; `1.0`, `1` and `latest` move to the newest successful release. Pin a release with:
 
 ```bash
 DELIVERYBOT_VERSION=1.0.0 ./docker-real --pi
