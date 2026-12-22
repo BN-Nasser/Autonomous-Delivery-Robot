@@ -1,32 +1,64 @@
 #!/usr/bin/env bash
 # Docker entry points for the two modes. Used by ./docker-real and ./docker-sim.
-#   ./docker-real            laptop: app, dashboard, chat and Nav2 (HTI map) in Docker. RViz on the laptop: ./real --gui-only
-#   ./docker-real --gui      same, with RViz also in Docker (no ROS install needed, draws through X11)
+#   ./docker-sim             simulation stack in Docker (bridge, dashboard, chat)
+#   ./docker-sim --gui       + Gazebo Fortress and RViz in Docker, drawn on your screen (X11)
+#   ./docker-sim --headless  stack only, no windows (servers, CI, SSH)
+#   ./docker-real            real-robot laptop stack in Docker (bridge, dashboard, chat, Nav2)
+#   ./docker-real --gui      + RViz in Docker, drawn on your screen (X11)
 #   ./docker-real --pi       Raspberry Pi: only the robot drivers (andino_bringup) in Docker
-#   ./docker-sim             laptop: app, dashboard, chat in Docker. Gazebo + RViz on the laptop: ./sim --gui-only
-#   ./docker-sim --gui       same, with Gazebo + RViz also in Docker (andino_gz, X11)
 #   ./docker-real down | ./docker-sim down    stop everything of that mode
-# DRY_RUN=1 prints the docker command instead of running it.
+#
+# Images are pulled from Docker Hub (bnnasser/delivery-bot and
+# bnnasser/delivery-bot-robot), so no local build is needed. Developers who
+# changed the code build locally instead with DELIVERYBOT_BUILD=1, which uses
+# the combined docker-compose.yml and its profiles.
+# DRY_RUN=1 prints the docker commands instead of running them.
 set -e
 MODE="${1:-}"; ACTION="${2:-up}"
-case "$MODE" in real|sim) ;; *) echo "usage: scripts/compose-mode.sh real|sim [--gui|--pi|down]"; exit 2 ;; esac
+case "$MODE" in real|sim) ;; *) echo "usage: scripts/compose-mode.sh real|sim [--gui|--headless|--pi|down]"; exit 2 ;; esac
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-run() { if [ -n "${DRY_RUN:-}" ]; then echo "docker compose $*"; else docker compose "$@"; fi; }
+run() { if [ -n "${DRY_RUN:-}" ]; then echo "docker $*"; else docker "$@"; fi; }
+pull() { # a failed pull (offline) is fine when the image is already here
+  if [ -n "${DRY_RUN:-}" ]; then echo "docker $*"; else docker "$@" || echo "  [warn] pull failed (offline?); using the local image if present" >&2; fi
+}
+
+if [ "${DELIVERYBOT_BUILD:-0}" = "1" ]; then
+  # Developer path: build from source with the combined compose file.
+  case "$ACTION" in
+    up)         if [ "$MODE" = real ]; then run compose --profile nav up -d --build; else run compose up -d --build; fi ;;
+    --gui)      run compose --profile "$MODE" up -d --build ;;
+    --headless) if [ "$MODE" = real ]; then run compose --profile nav up -d --build; else run compose up -d --build; fi ;;
+    --pi)       [ "$MODE" = real ] || { echo "--pi only exists for ./docker-real (simulation does not use the Pi)"; exit 2; }
+                run compose --profile pi up -d --build robot ;;
+    down)       run compose --profile real --profile nav --profile sim --profile pi down ;;
+    *) echo "unknown option: $ACTION"; exit 2 ;;
+  esac
+  exit 0
+fi
+
+if [ "$MODE" = sim ]; then FILE=docker-compose.simulation.yml; else FILE=docker-compose.robot.yml; fi
 case "$ACTION" in
-  up)
-    if [ "$MODE" = real ]; then run --profile nav up -d --build; else run up -d --build; fi
+  up|--headless)
+    pull compose -f "$FILE" pull
+    run compose -f "$FILE" up -d
     if [ "$MODE" = real ]; then
-      echo "Stack is up. On the laptop: ./real --gui-only   (RViz). On the Pi: ./docker-real --pi  (or ros2 launch andino_bringup andino_robot.launch.py)"
+      echo "Stack is up. RViz: ./docker-real --gui (or ./real --gui-only on a native install). On the Pi: ./docker-real --pi"
     else
-      echo "Stack is up. On the laptop: ./sim --gui-only   (Gazebo + RViz from andino_gz)"
-    fi ;;
+      echo "Stack is up. Gazebo + RViz: ./docker-sim --gui (or ./sim --gui-only on a native install)."
+    fi
+    echo "Dashboard: http://localhost:8502   Phone bridge: ws://<this-machine-ip>:9090" ;;
   --gui)
-    run --profile "$MODE" up -d --build
-    echo "Stack and the windows run in Docker (X11). If no window opens: xhost +local:root" ;;
+    pull compose -f "$FILE" pull
+    run compose -f "$FILE" --profile gui up -d
+    echo "Stack and the windows run in Docker (X11). If no window opens: xhost +local:root"
+    echo "Dashboard: http://localhost:8502   Phone bridge: ws://<this-machine-ip>:9090" ;;
   --pi)
     [ "$MODE" = real ] || { echo "--pi only exists for ./docker-real (simulation does not use the Pi)"; exit 2; }
-    run --profile pi up -d --build robot ;;
+    pull compose -f "$FILE" pull robot
+    run compose -f "$FILE" --profile pi up -d robot
+    echo "Robot drivers are up on the Pi. On the laptop: ./docker-real --gui" ;;
   down)
-    run --profile real --profile nav --profile sim --profile pi down ;;
+    if [ "$MODE" = sim ]; then run compose -f "$FILE" --profile gui --profile setup down
+    else run compose -f "$FILE" --profile gui --profile pi --profile setup down; fi ;;
   *) echo "unknown option: $ACTION"; exit 2 ;;
 esac
