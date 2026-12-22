@@ -53,5 +53,7 @@ qrcode==8.2
 edge_tts==7.2.7
 
 # GUI & testing
-PyQt5==5.15.11
+# PyQt5 (Yasmin editor GUI only) publishes no Linux arm64 wheel; on arm64
+# the rest of the stack installs and only that editor GUI is unavailable.
+PyQt5==5.15.11; platform_machine == "x86_64"
 pytest==8.4.1
