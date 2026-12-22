@@ -28,10 +28,19 @@ class CoquiTTSNode(Node):
         # or allow user to configure via 'python_interpreter' parameter
         self.declare_parameter('python_interpreter', 'python3')
         python_exe = self.get_parameter('python_interpreter').get_parameter_value().string_value
-        
-        # If still using the hardcoded path for local dev, we can verify if it exists, else fallback
-        # But better to just default to 'python3' for portability.
-        # User's friends will use 'python3'. User can set param if they really need the conda env.
+
+        # XTTS lives in its own pinned conda environment (delivery-bot-xtts),
+        # because TTS needs older numpy/pandas than the main stack. Prefer it
+        # automatically; an explicit python_interpreter parameter still wins.
+        if python_exe == 'python3':
+            candidates = [os.environ.get('DB_XTTS_PYTHON', '')]
+            for base in ('~/miniconda3', '~/anaconda3', '~/miniforge3', '/opt/conda'):
+                candidates.append(os.path.join(
+                    os.path.expanduser(base), 'envs', 'delivery-bot-xtts', 'bin', 'python'))
+            for candidate in candidates:
+                if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    python_exe = candidate
+                    break
         
         cmd = [python_exe, '-u', service_script]
         self.get_logger().info(f'Launching XTTS Service: {" ".join(cmd)}')
