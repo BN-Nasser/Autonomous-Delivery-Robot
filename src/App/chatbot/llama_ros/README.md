@@ -41,7 +41,7 @@ To run llama_ros with CUDA, first, you must install the [CUDA Toolkit](https://d
 ```shell
 cd ~/ros2_ws/src
 git clone https://github.com/mgonzs13/llama_ros.git
-pip3 install -r llama_ros/requirements.txt
+pip3 install langchain==0.3.27 langchain-chroma==0.2.2 langchain-community==0.3.27 langchain-core==0.3.75 langchain-openai==0.3.8 langchain-text-splitters==0.3.11 langgraph==0.4.5 pydantic==2.9.2
 cd ~/ros2_ws
 rosdep install --from-paths src --ignore-src -r -y
 colcon build --cmake-args -DGGML_CUDA=ON # add this for CUDA
