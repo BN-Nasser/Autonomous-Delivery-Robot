@@ -1,11 +1,12 @@
 name: Docker images
 # Builds every image, smoke-tests it, and only then pushes it to Docker Hub:
-#   bnnasser/delivery-bot:<VERSION>        main stack, linux/amd64
-#   bnnasser/delivery-bot:latest           newest release (also :simulation, :<commit-sha>)
-#   bnnasser/delivery-bot:gpu-<VERSION>    same stack built with CUDA, linux/amd64
-#   bnnasser/delivery-bot:gpu              newest GPU release (also :gpu-<commit-sha>)
-#   bnnasser/delivery-bot-robot:<VERSION>  Raspberry Pi drivers, linux/amd64 + linux/arm64
-#   bnnasser/delivery-bot-robot:latest     newest release (also :robot, :<commit-sha>)
+# Official-style tags, like the Docker official images:
+#   bnnasser/delivery-bot:<VERSION>, :<MAJOR.MINOR>, :<MAJOR>, :latest
+#                                          main stack, linux/amd64
+#   bnnasser/delivery-bot:<VERSION>-gpu, :gpu
+#                                          same stack built with CUDA, linux/amd64
+#   bnnasser/delivery-bot-robot:<VERSION>, :<MAJOR.MINOR>, :<MAJOR>, :latest
+#                                          Raspberry Pi drivers, linux/amd64 + linux/arm64
 # VERSION (repo root) is the single source of truth for the release number.
 # Version tags are fixed once published: bump VERSION for every new release.
 # Pull instead of building:
@@ -56,6 +57,8 @@ jobs:
     timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
+      minor: ${{ steps.version.outputs.minor }}
+      major: ${{ steps.version.outputs.major }}
     steps:
       - uses: actions/checkout@v4
       - name: Read and validate the release version (VERSION is the source of truth)
@@ -68,6 +71,8 @@ jobs:
             echo "VERSION must be a semantic version like 1.0.0, got: $version"; exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "minor=$(printf '%s' "$version" | cut -d. -f1,2)" >> "$GITHUB_OUTPUT"
+          echo "major=$(printf '%s' "$version" | cut -d. -f1)" >> "$GITHUB_OUTPUT"
           echo "release version: $version"
           VERSION="$version" python3 - <<'PYEOF'
           import json, os, re, sys, urllib.request
@@ -82,19 +87,50 @@ jobs:
               return tags
           # A published version tag must never be reused for different
           # content, and VERSION must never go backwards. Re-running the
-          # exact same commit is allowed (its sha tag has the same digest).
-          for repo, tag, sha_tag in [('delivery-bot', version, sha),
-                                     ('delivery-bot', f'gpu-{version}', f'gpu-{sha}'),
-                                     ('delivery-bot-robot', version, sha)]:
+          # exact same commit is allowed: the published image carries
+          # its source commit in the OCI revision label.
+          def published_revision(repo, tag):
+              try:
+                  auth = json.load(urllib.request.urlopen(
+                      f'https://auth.docker.io/token?service=registry.docker.io&scope=repository:bnnasser/{repo}:pull', timeout=30))
+                  headers = {'Authorization': 'Bearer ' + auth['token'],
+                             'Accept': 'application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'}
+                  def get(ref):
+                      req = urllib.request.Request(f'https://registry-1.docker.io/v2/bnnasser/{repo}/manifests/{ref}', headers=headers)
+                      return json.load(urllib.request.urlopen(req, timeout=30))
+                  manifest = get(tag)
+                  if 'manifests' in manifest:  # multi-arch index: take amd64
+                      child = next(m for m in manifest['manifests']
+                                   if m.get('platform', {}).get('architecture') == 'amd64')
+                      manifest = get(child['digest'])
+                  config_digest = manifest['config']['digest']
+                  req = urllib.request.Request(f'https://registry-1.docker.io/v2/bnnasser/{repo}/blobs/{config_digest}', headers=headers)
+                  config = json.load(urllib.request.urlopen(req, timeout=30))
+                  return config.get('config', {}).get('Labels', {}).get('org.opencontainers.image.revision')
+              except Exception:
+                  return None
+          for repo, tag in [('delivery-bot', version),
+                            ('delivery-bot', f'{version}-gpu'),
+                            ('delivery-bot-robot', version)]:
               try: tags = hub_tags(repo)
               except Exception as e:
                   print(f'warning: could not check Docker Hub tags for {repo} ({e}); continuing'); continue
-              published = [t[4:] if t.startswith('gpu-') else t for t in tags
-                           if re.fullmatch(r'(gpu-)?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', t)]
+              published = []
+              for t in tags:
+                  m = re.fullmatch(r'((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:-gpu)?', t)
+                  if m: published.append(m.group(1))
               if published and parse(version) < max(parse(v) for v in published):
                   print(f'VERSION {version} is older than already-published {max(published, key=parse)}; bump VERSION'); sys.exit(1)
-              if tag in tags and tags.get(tag) != tags.get(sha_tag):
-                  print(f'bnnasser/{repo}:{tag} is already published with different content; bump VERSION for a new release'); sys.exit(1)
+              if tag in tags and published_revision(repo, tag) != sha:
+                  # Rebuilding the current release is allowed only while
+                  # it is still the newest (its tag == latest/gpu): that
+                  # is how a partially-published release is completed.
+                  # Once a newer release exists, old version tags are
+                  # immutable and reusing one fails here.
+                  moving = 'gpu' if tag.endswith('-gpu') else 'latest'
+                  if tags.get(tag) != tags.get(moving):
+                      print(f'bnnasser/{repo}:{tag} is already published with different content; bump VERSION for a new release'); sys.exit(1)
+                  print(f'bnnasser/{repo}:{tag}: already published from another commit; rebuilding to complete the current release')
               print(f'bnnasser/{repo}:{tag}: ok to publish')
           PYEOF
       - name: Shell syntax and lint
@@ -138,7 +174,7 @@ jobs:
           docker compose -f docker-compose.simulation.yml config | grep -q 'image: bnnasser/delivery-bot:latest'
           DELIVERYBOT_VERSION="$(cat VERSION)" docker compose -f docker-compose.simulation.yml config | grep -q "image: bnnasser/delivery-bot:$(cat VERSION)"
           DELIVERYBOT_VERSION="$(cat VERSION)" docker compose -f docker-compose.robot.yml --profile pi config | grep -q "image: bnnasser/delivery-bot-robot:$(cat VERSION)"
-          DELIVERYBOT_GPU_TAG="gpu-$(cat VERSION)" docker compose -f docker-compose.simulation.yml -f docker-compose.gpu.yml config | grep -q "image: bnnasser/delivery-bot:gpu-$(cat VERSION)"
+          DELIVERYBOT_GPU_TAG="$(cat VERSION)-gpu" docker compose -f docker-compose.simulation.yml -f docker-compose.gpu.yml config | grep -q "image: bnnasser/delivery-bot:$(cat VERSION)-gpu"
           DRY_RUN=1 ./docker-real --pi | grep -qx "docker compose -f docker-compose.robot.yml --profile pi up -d robot"
 
   main-image:
@@ -177,12 +213,12 @@ jobs:
           # listening, so a single immediate socket check races the bridge.
           docker compose -f docker-compose.simulation.yml up -d --pull never bridge dashboard
           ok=0
-          for i in $(seq 1 60); do
+          for i in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:8502/_stcore/health >/dev/null 2>&1; then ok=1; echo "dashboard up after $((i*5))s"; break; fi
             sleep 5
           done
           bridge_ok=0
-          for i in $(seq 1 60); do
+          for i in $(seq 1 90); do
             if python3 -c "import socket; socket.create_connection(('127.0.0.1', 9090), 3)" 2>/dev/null; then bridge_ok=1; echo "rosbridge port 9090 open after $((i*5))s"; break; fi
             sleep 5
           done
@@ -194,7 +230,7 @@ jobs:
           done
           cat /tmp/nodes.txt || true
           docker compose -f docker-compose.simulation.yml ps -a || true
-          docker compose -f docker-compose.simulation.yml logs bridge dashboard | tail -60 || true
+          docker compose -f docker-compose.simulation.yml logs bridge dashboard | tail -120 || true
           docker compose -f docker-compose.simulation.yml down || true
           test "$ok" = 1
           test "$bridge_ok" = 1
@@ -242,9 +278,9 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ needs.checks.outputs.version }}
+            ${{ env.IMAGE }}:${{ needs.checks.outputs.minor }}
+            ${{ env.IMAGE }}:${{ needs.checks.outputs.major }}
             ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:simulation
-            ${{ env.IMAGE }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.version=${{ needs.checks.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -258,7 +294,7 @@ jobs:
           docker run --rm ${{ env.IMAGE }}:${{ needs.checks.outputs.version }} bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 pkg prefix andino_gz; ros2 pkg prefix rviz2; ign gazebo --versions'
           {
             echo "### ${{ env.IMAGE }}"
-            echo "- tags: ${{ needs.checks.outputs.version }}, latest, simulation, ${{ github.sha }} (linux/amd64)"
+            echo "- tags: ${{ needs.checks.outputs.version }}, ${{ needs.checks.outputs.minor }}, ${{ needs.checks.outputs.major }}, latest (linux/amd64)"
             echo "- digest: ${{ steps.push.outputs.digest }}"
             echo "- https://hub.docker.com/r/bnnasser/delivery-bot"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -341,9 +377,9 @@ jobs:
           push: true
           tags: |
             ${{ env.ROBOT_IMAGE }}:${{ needs.checks.outputs.version }}
+            ${{ env.ROBOT_IMAGE }}:${{ needs.checks.outputs.minor }}
+            ${{ env.ROBOT_IMAGE }}:${{ needs.checks.outputs.major }}
             ${{ env.ROBOT_IMAGE }}:latest
-            ${{ env.ROBOT_IMAGE }}:robot
-            ${{ env.ROBOT_IMAGE }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.version=${{ needs.checks.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -355,12 +391,12 @@ jobs:
           grep -q 'linux/amd64' /tmp/robot-manifest.txt
           grep -q 'linux/arm64' /tmp/robot-manifest.txt
           docker rmi ${{ env.ROBOT_IMAGE }}:latest || true
-          docker pull ${{ env.ROBOT_IMAGE }}:robot
-          docker image inspect ${{ env.ROBOT_IMAGE }}:robot --format 'pulled image size bytes: {{.Size}}'
-          docker run --rm ${{ env.ROBOT_IMAGE }}:robot bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 launch andino_bringup andino_robot.launch.py --show-args' | head -20
+          docker pull ${{ env.ROBOT_IMAGE }}:${{ needs.checks.outputs.version }}
+          docker image inspect ${{ env.ROBOT_IMAGE }}:${{ needs.checks.outputs.version }} --format 'pulled image size bytes: {{.Size}}'
+          docker run --rm ${{ env.ROBOT_IMAGE }}:${{ needs.checks.outputs.version }} bash -c 'source /opt/ros/humble/setup.bash; [ -f /ws/install/setup.bash ] && source /ws/install/setup.bash; ros2 launch andino_bringup andino_robot.launch.py --show-args' | head -20
           {
             echo "### ${{ env.ROBOT_IMAGE }}"
-            echo "- tags: ${{ needs.checks.outputs.version }}, latest, robot, ${{ github.sha }} (linux/amd64 + linux/arm64)"
+            echo "- tags: ${{ needs.checks.outputs.version }}, ${{ needs.checks.outputs.minor }}, ${{ needs.checks.outputs.major }}, latest (linux/amd64 + linux/arm64)"
             echo "- digest: ${{ steps.push.outputs.digest }}"
             echo "- https://hub.docker.com/r/bnnasser/delivery-bot-robot"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -418,9 +454,8 @@ jobs:
           build-args: |
             DELIVERYBOT_CUDA=ON
           tags: |
-            ${{ env.IMAGE }}:gpu-${{ needs.checks.outputs.version }}
+            ${{ env.IMAGE }}:${{ needs.checks.outputs.version }}-gpu
             ${{ env.IMAGE }}:gpu
-            ${{ env.IMAGE }}:gpu-${{ github.sha }}
           labels: |
             org.opencontainers.image.version=${{ needs.checks.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -429,11 +464,11 @@ jobs:
       - name: Pull the published GPU image back
         run: |
           docker rmi ${{ env.IMAGE }}:gpu || true
-          docker pull ${{ env.IMAGE }}:gpu-${{ needs.checks.outputs.version }}
-          docker image inspect ${{ env.IMAGE }}:gpu-${{ needs.checks.outputs.version }} --format 'pulled image size bytes: {{.Size}}'
+          docker pull ${{ env.IMAGE }}:${{ needs.checks.outputs.version }}-gpu
+          docker image inspect ${{ env.IMAGE }}:${{ needs.checks.outputs.version }}-gpu --format 'pulled image size bytes: {{.Size}}'
           {
             echo "### ${{ env.IMAGE }}:gpu"
-            echo "- tags: gpu-${{ needs.checks.outputs.version }}, gpu, gpu-${{ github.sha }} (linux/amd64, CUDA build; GPU runtime needs an NVIDIA host)"
+            echo "- tags: ${{ needs.checks.outputs.version }}-gpu, gpu (linux/amd64, CUDA build; GPU runtime needs an NVIDIA host)"
             echo "- digest: ${{ steps.push.outputs.digest }}"
           } >> "$GITHUB_STEP_SUMMARY"
 

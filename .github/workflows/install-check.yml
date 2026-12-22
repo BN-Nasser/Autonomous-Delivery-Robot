@@ -791,7 +791,11 @@ jobs:
           platforms: arm64
       - uses: docker/setup-buildx-action@v3
       - name: Build Dockerfile.robot for linux/arm64
-        run: docker buildx build --platform linux/arm64 -f Dockerfile.robot -t bnnasser/delivery-bot-robot:arm64 .
+        # One retry: QEMU + apt under emulation flakes (a 9-minute
+        # failure here while the same image published arm64 fine).
+        run: |
+          docker buildx build --platform linux/arm64 -f Dockerfile.robot -t bnnasser/delivery-bot-robot:arm64 . ||
+          docker buildx build --platform linux/arm64 -f Dockerfile.robot -t bnnasser/delivery-bot-robot:arm64 .
 
   models-reuse:
     # Downloads the real model files once with the prefetch script, then runs the same
