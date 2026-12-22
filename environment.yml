@@ -1,11 +1,11 @@
 # The project's conda environment, exactly as install.sh creates it.
 # Recreate it by hand with:  conda env create -f environment.yml
-# Python 3.10 matches ROS 2 Humble. The Python libraries themselves are
+# Python 3.10.22 (exact) matches ROS 2 Humble; pip is exact too. The Python libraries themselves are
 # installed by install.sh from requirements.txt + requirements.lock (pinned),
 # so this file only defines the interpreter environment.
 name: delivery-bot
 channels:
   - conda-forge
 dependencies:
-  - python=3.10
-  - pip
+  - python=3.10.22
+  - pip=26.3
