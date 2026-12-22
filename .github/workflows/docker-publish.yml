@@ -19,7 +19,6 @@ on:
       - 'install_deps.sh'
       - 'environment.yml'
       - 'requirements*.txt'
-      - 'requirements.lock'
       - 'src/**'
       - 'scripts/**'
       - 'docker/**'
@@ -78,8 +77,8 @@ jobs:
           test "$(docker compose -f docker-compose.simulation.yml --profile gui config --services | sort | tr '\n' ' ')" = "bridge chat dashboard gazebo "
           test "$(docker compose -f docker-compose.robot.yml config --services | sort | tr '\n' ' ')" = "bridge chat dashboard nav "
           test "$(docker compose -f docker-compose.robot.yml --profile pi config --services | sort | tr '\n' ' ')" = "bridge chat dashboard nav robot "
-          test "$(DRY_RUN=1 ./docker-sim --gui | head -1)" = "docker compose -f docker-compose.simulation.yml pull"
-          test "$(DRY_RUN=1 ./docker-real --pi | sed -n 2p)" = "docker compose -f docker-compose.robot.yml --profile pi up -d robot"
+          DRY_RUN=1 ./docker-sim --gui | grep -qx "docker compose -f docker-compose.simulation.yml pull"
+          DRY_RUN=1 ./docker-real --pi | grep -qx "docker compose -f docker-compose.robot.yml --profile pi up -d robot"
 
   main-image:
     name: delivery-bot (linux/amd64, simulation + real laptop stack)

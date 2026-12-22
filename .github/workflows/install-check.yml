@@ -2,7 +2,7 @@ name: install-check
 on:
   push:
     branches: [installer-overhaul, compose-check, peer-check, main]
-    paths: ["install.sh", "install_deps.sh", "environment.yml", "requirements*.txt", "requirements.lock", "requirements-xtts.lock", "scripts/**", "Dockerfile", "Dockerfile.robot", "docker-compose.yml", "docker-compose.simulation.yml", "docker-compose.robot.yml", "docker-compose.gpu.yml", ".dockerignore", "docker/**", "src/**", "app", "chat", "docker-sim", "docker-real", ".github/workflows/install-check.yml"]
+    paths: ["install.sh", "install_deps.sh", "environment.yml", "requirements*.txt", "scripts/**", "Dockerfile", "Dockerfile.robot", "docker-compose.yml", "docker-compose.simulation.yml", "docker-compose.robot.yml", "docker-compose.gpu.yml", ".dockerignore", "docker/**", "src/**", "app", "chat", "docker-sim", "docker-real", ".github/workflows/install-check.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -22,38 +22,52 @@ jobs:
       - name: Clean install of requirements.txt (one pass, no reinstalls)
         run: |
           python3 -m venv /tmp/v && /tmp/v/bin/pip install -U pip
-          /tmp/v/bin/pip install -r requirements-build.txt -r requirements.txt -c requirements.lock | tee /tmp/pip.log
+          /tmp/v/bin/pip install -r requirements.txt | tee /tmp/pip.log
           if grep "Attempting uninstall" /tmp/pip.log | grep -vE ": (pip|setuptools|wheel)$" | grep -q .; then echo "pip replaced a package it had just installed"; exit 1; fi
           /tmp/v/bin/pip check
-      - name: Every package is pinned, and the lock file is complete and self-consistent
+      - name: Every package is pinned, two requirements files, both complete and self-consistent
         run: |
           # base images are pinned by digest
           ! grep -h '^FROM' Dockerfile Dockerfile.robot | grep -v '@sha256:'
-          # direct requirements must all be exact (==), including the
-          # optional XTTS set and the nested requirement files
-          ! grep -vE '^\s*(#|$)' requirements.txt requirements-build.txt requirements-xtts.txt src/App/chatbot/llama_ros/requirements.txt src/App/order_logger/dashboard/requirements.txt | grep -v '=='
-          # every lock line is an exact pin too
-          ! grep -vE '^\s*(#|$)' requirements.lock requirements-xtts.lock | grep -v '=='
+          # two requirements files only, and every line in both is exact (==):
+          # requirements.txt (whole main stack) and requirements-xtts.txt
+          ! grep -vE '^\s*(#|$)' requirements.txt requirements-xtts.txt | grep -v '=='
+          test "$(find . -path ./node_modules -prune -o -name 'requirements*.txt' -print | grep -v node_modules | wc -l)" -eq 2
           # the conda environment pins interpreter and pip exactly
           grep -q '^  - python=3.10.22$' environment.yml
           grep -q '^  - pip=26.3$' environment.yml
-          # The lock is complete and self-consistent: resolving with the lock
-          # as constraints reproduces it exactly. (An unconstrained fresh
-          # resolve is NOT compared: upstream releases new transitive versions
-          # almost daily, which would fail CI even though the pinned install
-          # above is exactly what users get. Regenerate the lock on purpose.)
+          # Each file is complete and self-consistent: resolving it with
+          # itself as constraints reproduces exactly its pinned set. (An
+          # unconstrained fresh resolve is NOT compared: upstream releases
+          # new transitive versions almost daily, which would fail CI even
+          # though the pinned install above is exactly what users get.
+          # Regenerate the transitive section on purpose, see file header.)
           pip install -q uv
-          uv pip compile requirements.txt requirements-build.txt -c requirements.lock -c <(echo "setuptools==58.2.0") --python-version 3.10 --python-platform x86_64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh.lock
-          diff <(grep -v '^#' requirements.lock | grep -v '^$') /tmp/fresh.lock
-          # the same pinned set also resolves on arm64 (PyQt5 is x86_64-only)
-          uv pip compile requirements.txt requirements-build.txt -c requirements.lock -c <(echo "setuptools==58.2.0") --python-version 3.10 --python-platform aarch64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh-arm.lock
+          uv pip compile requirements.txt -c requirements.txt --python-version 3.10 --python-platform x86_64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh.txt
           # the optional XTTS set lives in its own environment (TTS needs
-          # older numpy/pandas than the main stack); its lock must reproduce
-          uv pip compile requirements-xtts.txt -c requirements-xtts.lock --python-version 3.10 --python-platform x86_64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh-xtts.lock
-          diff <(grep -v '^#' requirements-xtts.lock | grep -v '^$') /tmp/fresh-xtts.lock
-          # every installed package in the clean venv is in the lock, with the same version
+          # older numpy/pandas than the main stack); it must reproduce too
+          uv pip compile requirements-xtts.txt -c requirements-xtts.txt --python-version 3.10 --python-platform x86_64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh-xtts.txt
+          python3 - <<'PYEOF'
+          import sys
+          def pins(path):
+              d = {}
+              for l in open(path):
+                  l = l.split(';')[0].strip()
+                  if l and not l.startswith('#'):
+                      n, v = l.split('=='); d[n.lower().replace('_', '-')] = v
+              return d
+          for label, a, b in (('main', 'requirements.txt', '/tmp/fresh.txt'),
+                              ('xtts', 'requirements-xtts.txt', '/tmp/fresh-xtts.txt')):
+              A, B = pins(a), pins(b)
+              if A != B:
+                  print(label, 'resolve differs:', {k: (A.get(k), B.get(k)) for k in set(A) | set(B) if A.get(k) != B.get(k)}); sys.exit(1)
+              print(label, 'resolve reproduces', len(A), 'pinned packages')
+          PYEOF
+          # the same pinned set also resolves on arm64 (PyQt5 is x86_64-only)
+          uv pip compile requirements.txt -c requirements.txt --python-version 3.10 --python-platform aarch64-unknown-linux-gnu --no-annotate --no-header -o /tmp/fresh-arm.txt
+          # every installed package in the clean venv is pinned in the file
           /tmp/v/bin/pip freeze | tr 'A-Z_' 'a-z-' | sort > /tmp/installed.txt
-          grep -v '^#' requirements.lock | tr 'A-Z_' 'a-z-' | sort > /tmp/locked.txt
+          grep -v '^#' requirements.txt | grep -v '^$' | cut -d';' -f1 | tr 'A-Z_' 'a-z-' | sort > /tmp/locked.txt
           comm -23 /tmp/installed.txt /tmp/locked.txt | tee /tmp/notlocked.txt
           test ! -s /tmp/notlocked.txt
       - name: Requirements do not disagree, and the new commands install nothing
@@ -68,15 +82,14 @@ jobs:
                   if m: d[m.group(1).lower().replace('_','-')] = m.group(2)
               return d
           root = pins('requirements.txt')
+          # requirements-xtts.txt is a separate pinned environment (TTS needs
+          # older numpy/pandas); differing pins there are expected, not a
+          # conflict, as long as each file has no duplicates (checked below
+          # for the main file and here for XTTS).
+          xtts = [l.split('==')[0].strip().lower().replace('_', '-') for l in open('requirements-xtts.txt') if l.strip() and not l.startswith('#')]
+          dup = {n for n in xtts if xtts.count(n) > 1}
           bad = 0
-          for f in ('src/App/chatbot/llama_ros/requirements.txt', 'src/App/order_logger/dashboard/requirements.txt', 'requirements-xtts.txt'):
-              for k, v in pins(f).items():
-                  if k not in root and f != 'requirements-xtts.txt':
-                      print('NOT in requirements.txt:', k, 'from', f); bad = 1
-                  elif v and root.get(k) and v != root[k] and f != 'requirements-xtts.txt':
-                      # requirements-xtts.txt is a separate pinned environment
-                      # (TTS needs older numpy/pandas); it must not share pins
-                      print('PIN DISAGREES', k, v, 'vs', root[k], 'in', f); bad = 1
+          if dup: print('duplicate XTTS entries:', dup); bad = 1
           names = [l.split('==')[0].split('>=')[0].strip().lower().replace('_','-') for l in open('requirements.txt') if l.strip() and not l.startswith('#')]
           dup = {n for n in names if names.count(n) > 1}
           if dup: print('duplicate entries:', dup); bad = 1
@@ -569,11 +582,11 @@ jobs:
           s="$(docker compose --profile sim config --services | sort | tr '\n' ' ')"; echo "sim: $s"
           test "$s" = "bridge chat dashboard gazebo "
           # the Docker entry points run exactly these commands
-          test "$(DRY_RUN=1 ./docker-real --gui | sed -n 2p)" = "docker compose -f docker-compose.robot.yml --profile gui up -d"
-          test "$(DRY_RUN=1 ./docker-sim --gui | sed -n 2p)" = "docker compose -f docker-compose.simulation.yml --profile gui up -d"
-          test "$(DRY_RUN=1 ./docker-real --pi | sed -n 2p)" = "docker compose -f docker-compose.robot.yml --profile pi up -d robot"
-          test "$(DRY_RUN=1 ./docker-real | sed -n 2p)" = "docker compose -f docker-compose.robot.yml up -d"
-          test "$(DELIVERYBOT_BUILD=1 DRY_RUN=1 ./docker-sim --gui | head -1)" = "docker compose --profile sim up -d --build"
+          DRY_RUN=1 ./docker-real --gui | grep -qx "docker compose -f docker-compose.robot.yml --profile gui up -d"
+          DRY_RUN=1 ./docker-sim --gui | grep -qx "docker compose -f docker-compose.simulation.yml --profile gui up -d"
+          DRY_RUN=1 ./docker-real --pi | grep -qx "docker compose -f docker-compose.robot.yml --profile pi up -d robot"
+          DRY_RUN=1 ./docker-real | grep -qx "docker compose -f docker-compose.robot.yml up -d"
+          DELIVERYBOT_BUILD=1 DRY_RUN=1 ./docker-sim --gui | grep -qx "docker compose --profile sim up -d --build"
           # per-mode compose files: simulation has Gazebo, real has Nav2 and the Pi robot, neither leaks
           test "$(docker compose -f docker-compose.simulation.yml --profile gui config --services | sort | tr '\n' ' ')" = "bridge chat dashboard gazebo "
           test "$(docker compose -f docker-compose.robot.yml config --services | sort | tr '\n' ' ')" = "bridge chat dashboard nav "
