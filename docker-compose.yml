@@ -1,3 +1,7 @@
+# Combined Compose file (developer build path). For running the project, the
+# per-mode files are clearer: docker-compose.simulation.yml (simulation) and
+# docker-compose.robot.yml (real robot) pull the published Docker Hub images.
+# This file builds from source: DELIVERYBOT_BUILD=1 ./docker-sim / ./docker-real.
 # Run the whole project through Docker (Linux only):
 #   docker compose --profile setup run --rm models   # once: download the chatbot models
 #   docker compose up -d --build                     # start everything
@@ -11,7 +15,7 @@
 # ROSBRIDGE_PORT, WEB_VIDEO_PORT, DASHBOARD_PORT.
 x-robot: &robot
   build: .
-  image: delivery-bot:latest
+  image: bnnasser/delivery-bot:latest
   network_mode: host
   restart: unless-stopped
   init: true   # forwards docker stop to the launched processes so they shut down cleanly
@@ -86,7 +90,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.robot
-    image: delivery-bot-robot:latest
+    image: bnnasser/delivery-bot-robot:latest
     network_mode: host
     restart: unless-stopped
     init: true
@@ -99,6 +103,12 @@ services:
       - /dev:/dev
       - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
     command: ["ros2", "launch", "andino_bringup", "andino_robot.launch.py"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'source /opt/ros/humble/setup.bash && source /ws/install/setup.bash && ros2 node list 2>/dev/null | grep -q robot_state_publisher'"]
+      interval: 15s
+      timeout: 20s
+      retries: 8
+      start_period: 60s
 
   # Navigation (Nav2 with the HTI map) for the real robot. In the `real` profile, and alone with `nav`.
   nav:
