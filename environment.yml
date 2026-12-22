@@ -8,4 +8,4 @@ channels:
   - conda-forge
 dependencies:
   - python=3.10.22
-  - pip=26.3
+  - pip=26.2.1
