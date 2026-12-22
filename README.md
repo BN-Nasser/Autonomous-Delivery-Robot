@@ -44,29 +44,65 @@ The full **SolidWorks version of the robot** - the mechanical design previewed i
 
 ---
 
-## What the installer changed in the project
+## Start in one command
 
-Nothing about how the robot works was changed. The installer, Docker files, CI and
-README are new. Besides those, these existing files were touched, and why:
+<div align="center">
+  <img src="https://img.shields.io/badge/ROS_2-Humble-22314E?style=for-the-badge&logo=ros&logoColor=white" alt="ROS 2 Humble" />
+  <img src="https://img.shields.io/badge/Gazebo-Fortress_(Ignition_6)-FF6F00?style=for-the-badge&logo=gazebo&logoColor=white" alt="Gazebo Fortress" />
+  <img src="https://img.shields.io/badge/RViz2-22314E?style=for-the-badge&logo=ros&logoColor=white" alt="RViz2" />
+  <a href="https://hub.docker.com/r/bnnasser/delivery-bot"><img src="https://img.shields.io/badge/Docker_Hub-bnnasser%2Fdelivery--bot-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Hub" /></a>
+  <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/install-check.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/install-check.yml/badge.svg" alt="Install checks" /></a>
+  <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml/badge.svg" alt="Docker images" /></a>
+</div>
 
-| File | Change | Behavior difference |
-| --- | --- | --- |
-| `app` | Loads the private conda environment; the dashboard now starts before `ros2 launch` (it used to start after it, which only happens when the launch exits); no more `pip install` at startup; `sudo` is optional when freeing port 9090; `START_DASHBOARD=false` skips the dashboard (used by the Docker `bridge` service, default is on) | Same nodes and ports. The dashboard is up while the stack runs. |
-| `chat` | Loads the private conda environment; the chatbot launch now gets Ctrl+C (background jobs in a script ignore it, which left the chatbot and the model running after you stopped `./chat`); `SKIP_CHAT_BRIDGE=1` skips `chat_bridge` when another container already runs it (default off) | Stopping `./chat` really stops the chatbot |
-| `~/ws` | `install.sh` links `~/ws` to your clone if `~/ws` does not exist (the project reads files from `~/ws/src/App/...`) | Works wherever you cloned it |
-| `Dockerfile` | In the image, `delivery_log.csv` is a link to the `/data` volume so the order logger (in `bridge`) and the dashboard (in `dashboard`) share one file | Same file, same content, just shared between containers |
-| `install_deps.sh` | Now just calls `install.sh` | Old script no longer installs things by itself |
-| `requirements.txt` | Pinned to the versions llama_ros needs; `torch` and `TTS` moved to `requirements-xtts.txt` (`./install.sh --with-xtts`) | Coqui XTTS voice is optional now, Piper is the default voice |
-| `llama_cpp_vendor/CMakeLists.txt` | CUDA was forced on; now on when the CUDA Toolkit is found (or `-DDELIVERYBOT_CUDA=ON`), off otherwise | Same on a GPU machine, builds on a CPU machine |
-| `whisper_cpp_vendor/CMakeLists.txt` | Follows `DELIVERYBOT_CUDA` | Same as above |
-| `whisper_onnxruntime_vendor/CMakeLists.txt`, `piper_vendor/CMakeLists.txt` (+ `fetch_onnxruntime.py`, `patch_piper.cmake`) | ONNX Runtime comes from NuGet; the old GitHub release link returns 404 | Same library version family, builds again |
+Clone the project and run one command. The installer looks at your system and
+picks the right path by itself:
 
-No launch files, node code or parameters were edited. `scripts/check_nodes.sh` (run in CI)
-checks that every package and executable named in `app.launch.py` and `chatbot.launch.py`
-exists after the build, and that the core nodes appear in `ros2 node list` while `./app` runs.
+```bash
+git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
+cd ws
+./install.sh
+```
+
+| Your system | What happens | Then run |
+| :--- | :--- | :--- |
+| **Ubuntu 22.04** (the ROS 2 Humble release) | Native install: Humble if missing, Miniconda if conda is missing, the `delivery-bot` conda environment with every library, models, and the workspace build | `./sim` for simulation, `./real` for the real robot |
+| **Any other Ubuntu / Linux** | Docker simulation. **Conda is not downloaded** and Humble is not installed on your system; the published images are pulled from Docker Hub | `./docker-sim --gui` for Gazebo + RViz, `./docker-sim down` to stop |
+| **Real robot (laptop + Raspberry Pi)** | Docker real-robot stack on the laptop, robot drivers image on the Pi | Laptop: `./docker-real --gui` &nbsp; Pi: `./docker-real --pi` |
+
+```mermaid
+flowchart TD
+    A["./install.sh"] --> B{"Ubuntu 22.04?"}
+    B -->|"yes"| C["Native: ROS 2 Humble + Conda<br/>environment delivery-bot + all libraries"]
+    B -->|"no"| D["Docker: pull bnnasser/delivery-bot<br/>(no Conda download)"]
+    C --> E["./sim — Gazebo Fortress + RViz"]
+    C --> F["./real — RViz + Nav2"]
+    D --> G["./docker-sim --gui — Gazebo Fortress + RViz"]
+    D --> H["./docker-real --gui — RViz + Nav2<br/>Pi: ./docker-real --pi"]
+```
+
+Published images on Docker Hub (built and smoke-tested by GitHub Actions
+before every push):
+
+| Image | For | Architectures |
+| :--- | :--- | :--- |
+| [`bnnasser/delivery-bot:latest`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:simulation`) | Simulation and the real-robot laptop stack: bridge, dashboard, chatbot, Nav2, RViz, Gazebo Fortress | linux/amd64 |
+| [`bnnasser/delivery-bot:gpu`](https://hub.docker.com/r/bnnasser/delivery-bot) | Same stack with the chatbot built for CUDA (NVIDIA host) | linux/amd64 |
+| [`bnnasser/delivery-bot-robot:latest`](https://hub.docker.com/r/bnnasser/delivery-bot-robot) (also `:robot`) | Raspberry Pi robot drivers: motors, lidar, camera, IMU | linux/amd64, linux/arm64 |
+
+**Success checklist**
+
+- [ ] `./install.sh` finished and printed what to run next
+- [ ] Dashboard opens at `http://localhost:8502`
+- [ ] Phone bridge answers at `ws://<your-machine-ip>:9090`
+- [ ] Simulation: Gazebo Fortress and RViz windows open (`./sim` or `./docker-sim --gui`)
+- [ ] Real robot: RViz shows the robot and the HTI map (`./real` or `./docker-real --gui`)
+
+---
 
 ## Table of Contents
 
+- [Start in one command](#start-in-one-command)
 - [Overview](#overview)
 - [SolidWorks CAD Files](#solidworks-cad-files)
 - [Key Features](#key-features)
@@ -260,23 +296,38 @@ Log out and back in once so the group change applies. Then:
 ```bash
 git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
 cd ws
-docker compose --profile setup run --rm models
-docker compose up -d --build
+./install.sh --docker-sim
 ```
 
-The third command downloads the chatbot models once (about 2.7 GB, kept in a Docker volume). The last command builds the image and starts everything as three services: `bridge` (the phone connection and the robot-side nodes), `dashboard` (the order dashboard on port 8502) and `chat` (the chatbot). They share one network and one order log, so nothing else needs setting up. Watch the output with `docker compose logs -f`. Stop everything with:
+On any system that is not Ubuntu 22.04, plain `./install.sh` does the same
+thing by itself. The images are pulled from Docker Hub
+(`bnnasser/delivery-bot`), so nothing is built on your machine and Conda is
+not downloaded. Everything starts as three services: `bridge` (the phone
+connection and the robot-side nodes), `dashboard` (the order dashboard on
+port 8502) and `chat` (the chatbot). They share one network and one order
+log, so nothing else needs setting up. The chatbot models download once
+(about 2.7 GB, kept in a Docker volume) on first start, or ahead of time
+with `docker compose -f docker-compose.simulation.yml --profile setup run --rm models`.
+Watch the output with `docker compose -f docker-compose.simulation.yml logs -f`.
+Stop everything with:
 
 ```bash
 cd ws
-docker compose down
+./docker-sim down
 ```
+
+There is one Compose file per mode, both pulling the published images:
+`docker-compose.simulation.yml` (simulation) and `docker-compose.robot.yml`
+(real robot + Raspberry Pi). The combined `docker-compose.yml` is the
+developer build path: `DELIVERYBOT_BUILD=1 ./docker-sim` builds from source
+instead of pulling.
 
 RViz and Gazebo need a screen. They are not part of the default start, but they are there as optional services on a Linux desktop:
 
 ```bash
 xhost +local:root
-docker compose --profile rviz up rviz        # RViz with the robot view
-docker compose --profile gazebo up gazebo    # Gazebo office world, Nav2 and RViz
+./docker-sim --gui     # Gazebo Fortress office world, Nav2 and RViz
+./docker-real --gui    # RViz with the robot view (real robot mode)
 ```
 
 If the picture is garbled or the window does not open, add `LIBGL_ALWAYS_SOFTWARE=1` to a `.env` file next to `docker-compose.yml`. On a machine without a screen (a server, an SSH session) these two services cannot show anything.
@@ -312,7 +363,7 @@ Two modes, each with a Docker command and a native command. The app (phone bridg
 
 This needs `./install.sh` once (it installs ROS 2 and Gazebo for the windows). The containers and your laptop find each other over DDS (UDP only, host networking). If you do not want ROS on the laptop, add `--gui`: `./docker-real --gui` or `./docker-sim --gui` also run the windows in Docker and draw on your screen through X11 (`xhost +local:root`).
 
-`./docker-real down` and `./docker-sim down` stop everything of a mode. Plain `docker compose up -d` still starts only the stack (bridge, dashboard, chat); the scripts are shortcuts for the compose profiles `real`, `sim` and `pi`.
+`./docker-real down` and `./docker-sim down` stop everything of a mode. The scripts pull the published images and use the per-mode Compose files (`docker-compose.simulation.yml`, `docker-compose.robot.yml`); with `DELIVERYBOT_BUILD=1` they build from source through the combined `docker-compose.yml` profiles instead.
 
 ### Real robot or simulation without Docker
 
@@ -336,32 +387,34 @@ There are two modes. The app (phone bridge, QR, like detector, order logger), th
 | Raspberry Pi | `andino_bringup` only (motors, lidar, camera, IMU) | not used |
 | Laptop | stack + RViz | stack + `andino_gz` with Gazebo and its own RViz |
 | Gazebo | not started | started |
-| Laptop command | `docker compose --profile real up -d --build` | `docker compose --profile sim up -d --build` |
+| Laptop command | `./docker-real --gui` | `./docker-sim --gui` |
 
 **Real robot.**
 1. Put the Pi and the laptop on the same network (same router, same subnet). Wi-Fi with client isolation turned on will block them from seeing each other.
 2. Use the same `ROS_DOMAIN_ID` on both. The default is 0. To change it on the laptop, put `ROS_DOMAIN_ID=7` in a `.env` file next to `docker-compose.yml`, and set the same value on the Pi.
 3. On the Pi, start the drivers. Either natively (`cd ws && ros2 launch andino_bringup andino_robot.launch.py`), or from this repository with Docker (the image holds only the four robot packages; on an arm64 Pi it builds on the Pi itself):
    ```bash
-   docker compose --profile pi up -d --build robot
+   ./docker-real --pi
    ```
-4. On the laptop: `xhost +local:root` once, then `docker compose --profile real up -d --build`. This starts the bridge, the dashboard, the chatbot and RViz. No Gazebo.
+4. On the laptop: `xhost +local:root` once, then `./docker-real --gui`. This starts the bridge, the dashboard, the chatbot, Nav2 and RViz. No Gazebo.
 5. Every container here talks DDS over UDP only (`docker/fastdds-udp.xml`, set through `FASTRTPS_DEFAULT_PROFILES_FILE`), the same way a Pi on another machine does. Containers on the laptop, RViz and the Pi therefore all see each other. ROS 2 finds the Pi by multicast, so the router and the laptop firewall must allow UDP multicast and UDP ports 7400 to 7500. On Ubuntu with ufw: `sudo ufw allow from 192.168.0.0/16` (use your own subnet).
 
 If the laptop does not see the Pi: run `ros2 node list` on the Pi and then in a container with `docker compose exec bridge /usr/local/bin/entrypoint.sh ros2 node list`; compare `ROS_DOMAIN_ID` on both; check the firewall; try a wired connection.
 
-**Simulation.** On the laptop: `xhost +local:root` once, then `docker compose --profile sim up -d --build`. This starts the stack and `andino_gz` (Gazebo, Nav2 and RViz in one launch, office world). Nothing runs on the Pi.
+**Simulation.** On the laptop: `xhost +local:root` once, then `./docker-sim --gui`. This starts the stack and `andino_gz` (Gazebo Fortress, Nav2 and RViz in one launch, office world). Nothing runs on the Pi. Without a screen, `./docker-sim --headless` starts the stack only.
 
-`docker compose up -d` alone still starts only the stack (bridge, dashboard, chat). Stop everything of a mode with `docker compose --profile real down` (or `--profile sim`).
+Stop everything of a mode with `./docker-real down` or `./docker-sim down`.
 
 The Docker tests on GitHub check that a second container on the same host (default settings) finds the stack's nodes and exchanges messages with it, that the Pi container's nodes are visible to the laptop stack, and that RViz and Gazebo start from these services on a virtual screen. They cannot check a real network, the Pi, the motors, the camera or a real screen.
 
 **Using an NVIDIA GPU with Docker.** The default image runs the chatbot on the CPU. For a GPU you need the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host. Then use the GPU file in place of the plain commands:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile setup run --rm models
-docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+docker compose -f docker-compose.simulation.yml -f docker-compose.gpu.yml --profile gui up -d
 ```
+
+That pulls `bnnasser/delivery-bot:gpu`. Add `--build` to build the GPU image
+from source instead.
 
 ### Versions and ports
 
@@ -370,7 +423,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 
 ### Install without Docker
 
-This path needs **Ubuntu 22.04**. The project is built on ROS 2 Humble, and Humble only supports Ubuntu 22.04, so other versions of Ubuntu will not work. The installer stops with a clear message if it finds anything else.
+This path needs **Ubuntu 22.04**. The project is built on ROS 2 Humble, and Humble only supports Ubuntu 22.04. On any other system `./install.sh` does not download Conda and does not try to install Humble: it routes you straight to the Docker path above. Force the native path with `./install.sh --native` (unsupported systems also need `--force-os`).
 
 ```bash
 git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
@@ -417,10 +470,13 @@ cd ws
 
 | Option | What it does |
 | :--- | :--- |
+| `--docker-sim` | Docker simulation (pulls the published images, no Conda) |
+| `--docker-real` | Docker real-robot stack (pulls the published images, no Conda) |
+| `--native` | Force the native Ubuntu 22.04 install |
 | `--no-build` | Install dependencies and models, skip `colcon build` |
 | `--skip-models` | Skip the model download (the first `./chat` start will fetch them) |
 | `--with-xtts` | Also install the optional Coqui XTTS voice (pulls torch) |
-| `--check` | Only verify an existing install |
+| `--check` | Only verify an existing install (installs nothing) |
 | `--build-only` | Only run `colcon build` |
 | `--no-bashrc` | Leave `~/.bashrc` alone |
 | `--remove-bashrc` | Remove the block the installer added |
