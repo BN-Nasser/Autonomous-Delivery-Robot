@@ -67,7 +67,7 @@ start_docker_service() {
 # sudo even right after a fresh install).
 wait_for_daemon() {
   local i
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     if daemon_reachable; then DOCKER=(docker); return 0; fi
     if [ -n "$SUDO" ] && $SUDO docker info >/dev/null 2>&1; then DOCKER=(sudo docker); return 0; fi
     sleep 1
