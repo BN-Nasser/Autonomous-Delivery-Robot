@@ -523,7 +523,18 @@ source /opt/ros/humble/setup.bash
 set -u
 if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then
   confirm_sudo
-  $SUDO rosdep init
+  if [ -e /etc/ros/rosdep ]; then
+    # rosdep init does a plain mkdir and dies if the path already exists
+    # (e.g. a shared volume mounted there); write the default source instead.
+    $SUDO mkdir -p /etc/ros/rosdep/sources.list.d
+    echo "yaml https://raw.githubusercontent.com/ros/rosdistro/master/rosdep/osx-homebrew.yaml osx" | $SUDO tee /etc/ros/rosdep/sources.list.d/20-default.list >/dev/null
+    echo "yaml https://raw.githubusercontent.com/ros/rosdistro/master/rosdep/base.yaml" | $SUDO tee -a /etc/ros/rosdep/sources.list.d/20-default.list >/dev/null
+    echo "yaml https://raw.githubusercontent.com/ros/rosdistro/master/rosdep/python.yaml" | $SUDO tee -a /etc/ros/rosdep/sources.list.d/20-default.list >/dev/null
+    echo "yaml https://raw.githubusercontent.com/ros/rosdistro/master/rosdep/ruby.yaml" | $SUDO tee -a /etc/ros/rosdep/sources.list.d/20-default.list >/dev/null
+    echo "gbpdistro https://raw.githubusercontent.com/ros/rosdistro/master/releases/fuerte.yaml fuerte" | $SUDO tee -a /etc/ros/rosdep/sources.list.d/20-default.list >/dev/null
+  else
+    $SUDO rosdep init
+  fi
 fi
 ROSDEP_HASH="$(find src -name package.xml -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
 if stamp_ok rosdep "$ROSDEP_HASH"; then
