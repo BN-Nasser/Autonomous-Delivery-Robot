@@ -13,6 +13,8 @@ WORKDIR /ws
 COPY install.sh install_deps.sh environment.yml requirements.txt requirements.lock requirements-build.txt requirements-xtts.txt ./
 COPY scripts ./scripts
 COPY src ./src
+# Guard: the installer must stay executable even if a push ever drops its +x.
+RUN chmod +x install.sh install_deps.sh
 RUN apt-get update \
  && DELIVERYBOT_CUDA=${DELIVERYBOT_CUDA} ./install.sh --no-build --skip-models --no-bashrc \
  && rm -rf /var/lib/apt/lists/*
@@ -23,7 +25,7 @@ RUN ./install.sh --build-only
 # Layer 3: everything else (launchers, maps, docs).
 COPY . .
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh app chat \
+RUN chmod +x /usr/local/bin/entrypoint.sh app chat install.sh install_deps.sh \
  && mkdir -p /seed /data \
  && mv src/App/order_logger/dashboard/delivery_log.csv /seed/delivery_log.csv \
  && ln -s /data/delivery_log.csv src/App/order_logger/dashboard/delivery_log.csv
