@@ -357,9 +357,16 @@ cuda_report() {
   [ -f "$ENV_FILE" ] && . "$ENV_FILE"
   mode="${DB_CUDA:-OFF}"
   if [ "$mode" != ON ]; then ok "chatbot mode: CPU (no CUDA build)"; return 0; fi
-  libs="$(find install -name 'libllama_ggml_cuda*' -o -name 'libwhisper_ggml_cuda*' -o -name 'libggml-cuda*' 2>/dev/null)"
+  # --no-build (and the first stage of the Docker build) has no install/ yet:
+  # that is expected, not a failure. The CUDA libraries are checked once the
+  # workspace has actually been built.
+  if [ ! -d install ]; then
+    warn "CUDA mode is on but the workspace is not built yet, so the CUDA libraries cannot be checked yet"
+    return 0
+  fi
+  libs="$(find install -name 'libllama_ggml_cuda*' -o -name 'libwhisper_ggml_cuda*' -o -name 'libggml-cuda*' 2>/dev/null || true)"
   if [ -z "$libs" ]; then
-    if [ -d install ]; then warn "CUDA mode is on but no CUDA libraries were built into install/"; fi
+    warn "CUDA mode is on but no CUDA libraries were built into install/"
     return 0
   fi
   for f in $libs; do
