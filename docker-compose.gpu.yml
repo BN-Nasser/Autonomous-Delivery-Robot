@@ -1,4 +1,5 @@
 # GPU override: the chatbot runs on the GPU (bnnasser/delivery-bot:gpu).
+# Pin a release with DELIVERYBOT_GPU_TAG=gpu-1.0.0 (default: gpu, the newest).
 # Needs an NVIDIA driver and the NVIDIA Container Toolkit on the host.
 #   docker compose -f docker-compose.simulation.yml -f docker-compose.gpu.yml --profile gui up -d
 #   docker compose -f docker-compose.robot.yml -f docker-compose.gpu.yml --profile gui up -d
@@ -8,7 +9,7 @@ x-gpu: &gpu
     context: .
     args:
       DELIVERYBOT_CUDA: "ON"
-  image: bnnasser/delivery-bot:gpu
+  image: bnnasser/delivery-bot:${DELIVERYBOT_GPU_TAG:-gpu}
   pull_policy: missing
   deploy:
     resources:
