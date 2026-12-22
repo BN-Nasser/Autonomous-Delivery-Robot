@@ -32,7 +32,7 @@ x-robot: &robot
     DASHBOARD_PORT: ${DASHBOARD_PORT:-8502}
   volumes:
     - models:/root/.cache/huggingface
-    - ros-logs:/root/.ros
+    - ros-logs:/root/.ros/log   # logs only: sharing all of ~/.ros races on the rosdep cache in the image
     - orders:/data   # delivery_log.csv: written by the order logger, read by the dashboard
     - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro   # UDP-only DDS, same for every machine
 
@@ -103,7 +103,7 @@ services:
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
       - models:/root/.cache/huggingface
-      - ros-logs:/root/.ros
+      - ros-logs:/root/.ros/log   # logs only: sharing all of ~/.ros races on the rosdep cache in the image
       - orders:/data
     command: ["ros2", "launch", "andino_gz", "andino_gz.launch.py", "nav2:=True", "world_name:=office.sdf", "map:=office"]
 
@@ -122,7 +122,7 @@ services:
       - /tmp/.X11-unix:/tmp/.X11-unix
       - ./docker/fastdds-udp.xml:/etc/fastdds-udp.xml:ro
       - models:/root/.cache/huggingface
-      - ros-logs:/root/.ros
+      - ros-logs:/root/.ros/log   # logs only: sharing all of ~/.ros races on the rosdep cache in the image
       - orders:/data
     command: ["ros2", "launch", "andino_bringup", "rviz.launch.py"]
 

@@ -17,7 +17,7 @@ COPY src ./src
 RUN chmod +x install.sh install_deps.sh
 RUN apt-get update \
  && DELIVERYBOT_CUDA=${DELIVERYBOT_CUDA} ./install.sh --no-build --skip-models --no-bashrc \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* /root/.ros/rosdep
 
 # Layer 2: build the ROS workspace.
 RUN ./install.sh --build-only
