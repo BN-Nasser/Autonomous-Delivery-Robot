@@ -67,7 +67,7 @@ cd ws
 
 | You choose | What happens | Then run |
 | :--- | :--- | :--- |
-| **Docker** (any Ubuntu, including 22.04) | You pick simulation or real robot next. **Conda is not downloaded** and Humble is not installed on your system; the published images are pulled from Docker Hub | `./docker-sim --gui` for Gazebo + RViz, `./docker-sim down` to stop. Real robot: laptop `./docker-real --gui`, Pi `./docker-real --pi` |
+| **Docker** (any Ubuntu, including 22.04) | You pick simulation or real robot next. **Conda is not downloaded** and Humble is not installed on your system. **No Docker yet? The installer installs Docker Engine and the Compose plugin for you** (official Docker apt repository on Ubuntu/Debian, asks before sudo), starts it, then pulls the published images from Docker Hub and starts the stack in the same run | `./docker-sim --gui` for Gazebo + RViz, `./docker-sim down` to stop. Real robot: laptop `./docker-real --gui`, Pi `./docker-real --pi` |
 | **Conda on Ubuntu 22.04** (the ROS 2 Humble release) | Native install: Humble if missing, Miniconda if conda is missing, the `delivery-bot` conda environment with every library, models, and the workspace build | `./sim` for simulation, `./real` for the real robot |
 | **Conda on any other Ubuntu / Linux** | The installer tells you the native install needs Ubuntu 22.04 and takes you to Docker instead, **without downloading Conda** | Same as the Docker row above |
 
@@ -77,7 +77,7 @@ or `./install.sh --native` go straight to that path.
 ```mermaid
 flowchart TD
     A["./install.sh"] --> B{"You choose first:<br/>Docker or Conda?"}
-    B -->|"Docker (any Ubuntu)"| D["Simulation or real robot?<br/>Pull bnnasser/delivery-bot<br/>(no Conda download)"]
+    B -->|"Docker (any Ubuntu)"| D["Simulation or real robot?<br/>Install Docker if missing,<br/>pull bnnasser/delivery-bot<br/>(no Conda download)"]
     B -->|"Conda"| C{"Ubuntu 22.04?"}
     C -->|"yes"| N["Native: ROS 2 Humble + Conda<br/>environment delivery-bot + all libraries"]
     C -->|"no"| D
@@ -290,14 +290,14 @@ The Android app connects to `ws://<your-laptop-ip>:9090` and the dashboard is at
 
 Everything runs inside one image, so nothing on your machine can clash with it. Compose uses host networking so ROS 2 discovery and the phone connection just work, which means this path is for Linux hosts. On macOS or Windows, use an Ubuntu 22.04 machine or VM.
 
-Install Docker first if you do not have it:
-
-```bash
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker "$USER"
-```
-
-Log out and back in once so the group change applies. Then:
+You do not need Docker first: if Docker, the Compose plugin, or a running
+daemon is missing, the installer sets it up for you on Ubuntu/Debian from
+Docker's official apt repository (it asks before using sudo), starts the
+service, adds you to the `docker` group, verifies everything, and continues
+to pull and start the stack in the same run - no log-out-and-retry needed
+(the group applies from your next log-in; the first run uses `sudo docker`).
+On other Linux distributions it stops with the official install steps for
+your system (<https://docs.docker.com/engine/install/>).
 
 ```bash
 git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
