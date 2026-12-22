@@ -88,13 +88,31 @@ flowchart TD
 ```
 
 Published images on Docker Hub (built and smoke-tested by GitHub Actions
-before every push):
+before every push). The current release is **1.0.0** (the single source of
+truth is the [`VERSION`](VERSION) file). Every release gets its own fixed
+version tag, and `latest` always points at the newest successful release;
+older version tags stay available unchanged.
 
 | Image | For | Architectures |
 | :--- | :--- | :--- |
-| [`bnnasser/delivery-bot:latest`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:simulation`) | Simulation and the real-robot laptop stack: bridge, dashboard, chatbot, Nav2, RViz, Gazebo Fortress | linux/amd64 |
-| [`bnnasser/delivery-bot:gpu`](https://hub.docker.com/r/bnnasser/delivery-bot) | Same stack with the chatbot built for CUDA (NVIDIA host) | linux/amd64 |
-| [`bnnasser/delivery-bot-robot:latest`](https://hub.docker.com/r/bnnasser/delivery-bot-robot) (also `:robot`) | Raspberry Pi robot drivers: motors, lidar, camera, IMU | linux/amd64, linux/arm64 |
+| [`bnnasser/delivery-bot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:latest`, `:simulation`, and a `:<commit-sha>` tag) | Simulation and the real-robot laptop stack: bridge, dashboard, chatbot, Nav2, RViz, Gazebo Fortress | linux/amd64 |
+| [`bnnasser/delivery-bot:gpu-1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:gpu` and `:gpu-<commit-sha>`) | Same stack with the chatbot built for CUDA (NVIDIA host) | linux/amd64 |
+| [`bnnasser/delivery-bot-robot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot-robot) (also `:latest`, `:robot`, and a `:<commit-sha>` tag) | Raspberry Pi robot drivers: motors, lidar, camera, IMU | linux/amd64, linux/arm64 |
+
+Compose uses `latest` by default. To pin a release instead:
+
+```bash
+DELIVERYBOT_VERSION=1.0.0 ./docker-sim --gui
+DELIVERYBOT_VERSION=1.0.0 ./docker-real --gui
+DELIVERYBOT_VERSION=1.0.0 ./docker-real --pi
+# GPU Compose override: DELIVERYBOT_GPU_TAG=gpu-1.0.0
+```
+
+To publish a new release, bump `VERSION` to a higher semantic version
+(for example `1.0.1`) and push to `main`. The publish workflow reads
+`VERSION`, refuses a lower version or reusing an already-published version
+for different content, smoke-tests every image, then pushes the new version
+tags and moves `latest` (and `simulation` / `robot` / `gpu`) to them.
 
 **Success checklist**
 
