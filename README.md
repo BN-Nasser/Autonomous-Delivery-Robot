@@ -25,7 +25,7 @@
   <sub>Mechanical design preview (SolidWorks). Click the animation to watch the full demo on LinkedIn.</sub>
 </p>
 
-## Start in one command
+## Install — step by step
 
 <div align="center">
   <a href="https://hub.docker.com/r/bnnasser/delivery-bot"><img src="https://img.shields.io/badge/Docker_Hub-bnnasser%2Fdelivery--bot-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Hub" /></a>
@@ -33,79 +33,115 @@
   <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml/badge.svg" alt="Docker images" /></a>
 </div>
 
-Clone the project and run one command. **You choose first**: Docker or Conda?
-Docker works on any system, including Ubuntu 22.04. Only if you pick Conda
-does the installer check your Ubuntu version.
+Follow these steps in order. Nothing else is needed to start.
+
+**Step 1 — Download the project**
 
 ```bash
 git clone https://github.com/BN-Nasser/Autonomous-Delivery-Robot.git ws
+```
+
+**Step 2 — Enter the project folder**
+
+```bash
 cd ws
+```
+
+**Step 3 — Run the installer**
+
+```bash
 ./install.sh
 ```
 
-| You choose | What happens | Then run |
-| :--- | :--- | :--- |
-| **Docker** (any Ubuntu, including 22.04) | You pick simulation or real robot next. **Conda is not downloaded** and Humble is not installed on your system. **No Docker yet? The installer installs Docker Engine and the Compose plugin for you** (official Docker apt repository on Ubuntu/Debian, asks before sudo), starts it, then pulls the published images from Docker Hub and starts the stack in the same run | `./docker-sim --gui` for Gazebo + RViz, `./docker-sim down` to stop. Real robot: laptop `./docker-real --gui`, Pi `./docker-real --pi` |
-| **Conda on Ubuntu 22.04** (the ROS 2 Humble release) | Native install: Humble if missing, Miniconda if conda is missing, the `delivery-bot` conda environment with every library, models, and the workspace build | `./sim` for simulation, `./real` for the real robot |
-| **Conda on any other Ubuntu / Linux** | The installer tells you the native install needs Ubuntu 22.04 and takes you to Docker instead, **without downloading Conda** | Same as the Docker row above |
+**Step 4 — Choose how to install**
 
-Prefer no questions? `./install.sh --docker-sim`, `./install.sh --docker-real`,
-or `./install.sh --native` go straight to that path.
+The installer asks you first: **[1] Docker** or **[2] Conda**.
 
-```mermaid
-flowchart TD
-    A["./install.sh"] --> B{"You choose first:<br/>Docker or Conda?"}
-    B -->|"Docker (any Ubuntu)"| D["Simulation or real robot?<br/>Install Docker if missing,<br/>pull bnnasser/delivery-bot<br/>(no Conda download)"]
-    B -->|"Conda"| C{"Ubuntu 22.04?"}
-    C -->|"yes"| N["Native: ROS 2 Humble + Conda<br/>environment delivery-bot + all libraries"]
-    C -->|"no"| D
-    N --> E["./sim — Gazebo Fortress + RViz"]
-    N --> F["./real — RViz + Nav2"]
-    D --> G["./docker-sim --gui — Gazebo Fortress + RViz"]
-    D --> H["./docker-real --gui — RViz + Nav2<br/>Pi: ./docker-real --pi"]
+- **Docker** works on any Ubuntu. If Docker is missing, the installer installs it for you, then downloads the ready images. Conda is not downloaded.
+- **Conda** needs Ubuntu 22.04. It installs ROS 2 Humble, Miniconda if missing, and every library. On another Ubuntu version it sends you to Docker instead, without downloading Conda.
+
+**Step 5 — Start simulation** *(Gazebo Fortress + RViz)*
+
+```bash
+./docker-sim --gui
 ```
 
-Published images on Docker Hub (built and smoke-tested by GitHub Actions
-before every push). The current release is **1.0.0** (the single source of
-truth is the [`VERSION`](VERSION) file). Every release gets its own fixed
-version tag (`1.0.0`), plus the moving `1.0`, `1` and `latest` tags —
-the same scheme as the Docker official images. `latest` always points at
-the newest successful release; older version tags stay available unchanged.
+With Conda instead of Docker:
 
-| Image | For | Architectures |
-| :--- | :--- | :--- |
-| [`bnnasser/delivery-bot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:1.0`, `:1`, `:latest`) | Simulation and the real-robot laptop stack: bridge, dashboard, chatbot, Nav2, RViz, Gazebo Fortress | linux/amd64 |
-| [`bnnasser/delivery-bot:1.0.0-gpu`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:gpu`) | Same stack with the chatbot built for CUDA (NVIDIA host) | linux/amd64 |
-| [`bnnasser/delivery-bot-robot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot-robot) (also `:1.0`, `:1`, `:latest`) | Raspberry Pi robot drivers: motors, lidar, camera, IMU | linux/amd64, linux/arm64 |
+```bash
+./sim
+```
 
-Compose uses `latest` by default. To pin a release instead:
+**Step 6 — Or start the real robot** *(laptop: Nav2 + RViz)*
+
+```bash
+./docker-real --gui
+```
+
+With Conda instead of Docker:
+
+```bash
+./real
+```
+
+**Step 7 — On the Raspberry Pi only**
+
+```bash
+./docker-real --pi
+```
+
+This starts the robot drivers: motors, lidar, camera and IMU.
+
+**Step 8 — Stop**
+
+```bash
+./docker-sim down
+./docker-real down
+```
+
+Use the first line after simulation, the second after the real robot.
+
+### Optional commands
+
+No questions — go straight to one path:
+
+```bash
+./install.sh --docker-sim
+./install.sh --docker-real
+./install.sh --native
+```
+
+Simulation without windows:
+
+```bash
+./docker-sim --headless
+```
+
+Pin release **1.0.0** instead of the newest:
 
 ```bash
 DELIVERYBOT_VERSION=1.0.0 ./docker-sim --gui
 DELIVERYBOT_VERSION=1.0.0 ./docker-real --gui
 DELIVERYBOT_VERSION=1.0.0 ./docker-real --pi
-# GPU Compose override: DELIVERYBOT_GPU_TAG=1.0.0-gpu
 ```
 
-To publish a new release, bump `VERSION` to a higher semantic version
-(for example `1.0.1`) and push to `main`. The publish workflow reads
-`VERSION`, refuses a lower version or reusing an already-published version
-for different content, smoke-tests every image, then pushes the new version
-tags and moves `1.0`, `1`, `latest` (and `gpu`) to them.
+GPU image: `DELIVERYBOT_GPU_TAG=1.0.0-gpu`.
 
-**Success checklist**
+### Published images
 
-- [ ] `./install.sh` finished and printed what to run next
-- [ ] Dashboard opens at `http://localhost:8502`
-- [ ] Phone bridge answers at `ws://<your-machine-ip>:9090`
-- [ ] Simulation: Gazebo Fortress and RViz windows open (`./sim` or `./docker-sim --gui`)
-- [ ] Real robot: RViz shows the robot and the HTI map (`./real` or `./docker-real --gui`)
+| Image | For |
+| :--- | :--- |
+| [`bnnasser/delivery-bot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:1.0`, `:1`, `:latest`) | Simulation + real-robot laptop stack, linux/amd64 |
+| [`bnnasser/delivery-bot:1.0.0-gpu`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:gpu`) | Same stack, chatbot built for CUDA |
+| [`bnnasser/delivery-bot-robot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot-robot) (also `:1.0`, `:1`, `:latest`) | Raspberry Pi drivers, linux/amd64 + linux/arm64 |
+
+**Check it worked:** dashboard at `http://localhost:8502`, phone bridge at `ws://<your-machine-ip>:9090`.
 
 ---
 
 ## Table of Contents
 
-- [Start in one command](#start-in-one-command)
+- [Install — step by step](#install--step-by-step)
 - [Overview](#overview)
 - [SolidWorks CAD Files](#solidworks-cad-files)
 - [Key Features](#key-features)
