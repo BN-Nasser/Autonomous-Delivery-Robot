@@ -25,13 +25,17 @@
   <sub>Mechanical design preview (SolidWorks). Click the animation to watch the full demo on LinkedIn.</sub>
 </p>
 
-## Install — step by step
+## Start in one command
 
 <div align="center">
   <a href="https://hub.docker.com/r/bnnasser/delivery-bot"><img src="https://img.shields.io/badge/Docker_Hub-bnnasser%2Fdelivery--bot-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Hub" /></a>
   <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/install-check.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/install-check.yml/badge.svg" alt="Install checks" /></a>
   <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml/badge.svg" alt="Docker images" /></a>
 </div>
+
+Clone the project and run one command. **You choose first**: Docker or Conda?
+Docker works on any system, including Ubuntu 22.04. Only if you pick Conda
+does the installer check your Ubuntu version.
 
 Follow these steps in order. Nothing else is needed to start.
 
@@ -127,21 +131,69 @@ DELIVERYBOT_VERSION=1.0.0 ./docker-real --pi
 
 GPU image: `DELIVERYBOT_GPU_TAG=1.0.0-gpu`.
 
-### Published images
+| You choose | What happens | Then run |
+| :--- | :--- | :--- |
+| **Docker** (any Ubuntu, including 22.04) | You pick simulation or real robot next. **Conda is not downloaded** and Humble is not installed on your system. **No Docker yet? The installer installs Docker Engine and the Compose plugin for you** (official Docker apt repository on Ubuntu/Debian, asks before sudo), starts it, then pulls the published images from Docker Hub and starts the stack in the same run | `./docker-sim --gui` for Gazebo + RViz, `./docker-sim down` to stop. Real robot: laptop `./docker-real --gui`, Pi `./docker-real --pi` |
+| **Conda on Ubuntu 22.04** (the ROS 2 Humble release) | Native install: Humble if missing, Miniconda if conda is missing, the `delivery-bot` conda environment with every library, models, and the workspace build | `./sim` for simulation, `./real` for the real robot |
+| **Conda on any other Ubuntu / Linux** | The installer tells you the native install needs Ubuntu 22.04 and takes you to Docker instead, **without downloading Conda** | Same as the Docker row above |
 
-| Image | For |
-| :--- | :--- |
-| [`bnnasser/delivery-bot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:1.0`, `:1`, `:latest`) | Simulation + real-robot laptop stack, linux/amd64 |
-| [`bnnasser/delivery-bot:1.0.0-gpu`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:gpu`) | Same stack, chatbot built for CUDA |
-| [`bnnasser/delivery-bot-robot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot-robot) (also `:1.0`, `:1`, `:latest`) | Raspberry Pi drivers, linux/amd64 + linux/arm64 |
+Prefer no questions? `./install.sh --docker-sim`, `./install.sh --docker-real`,
+or `./install.sh --native` go straight to that path.
 
-**Check it worked:** dashboard at `http://localhost:8502`, phone bridge at `ws://<your-machine-ip>:9090`.
+```mermaid
+flowchart TD
+    A["./install.sh"] --> B{"You choose first:<br/>Docker or Conda?"}
+    B -->|"Docker (any Ubuntu)"| D["Simulation or real robot?<br/>Install Docker if missing,<br/>pull bnnasser/delivery-bot<br/>(no Conda download)"]
+    B -->|"Conda"| C{"Ubuntu 22.04?"}
+    C -->|"yes"| N["Native: ROS 2 Humble + Conda<br/>environment delivery-bot + all libraries"]
+    C -->|"no"| D
+    N --> E["./sim — Gazebo Fortress + RViz"]
+    N --> F["./real — RViz + Nav2"]
+    D --> G["./docker-sim --gui — Gazebo Fortress + RViz"]
+    D --> H["./docker-real --gui — RViz + Nav2<br/>Pi: ./docker-real --pi"]
+```
+
+Published images on Docker Hub (built and smoke-tested by GitHub Actions
+before every push). The current release is **1.0.0** (the single source of
+truth is the [`VERSION`](VERSION) file). Every release gets its own fixed
+version tag (`1.0.0`), plus the moving `1.0`, `1` and `latest` tags —
+the same scheme as the Docker official images. `latest` always points at
+the newest successful release; older version tags stay available unchanged.
+
+| Image | For | Architectures |
+| :--- | :--- | :--- |
+| [`bnnasser/delivery-bot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:1.0`, `:1`, `:latest`) | Simulation and the real-robot laptop stack: bridge, dashboard, chatbot, Nav2, RViz, Gazebo Fortress | linux/amd64 |
+| [`bnnasser/delivery-bot:1.0.0-gpu`](https://hub.docker.com/r/bnnasser/delivery-bot) (also `:gpu`) | Same stack with the chatbot built for CUDA (NVIDIA host) | linux/amd64 |
+| [`bnnasser/delivery-bot-robot:1.0.0`](https://hub.docker.com/r/bnnasser/delivery-bot-robot) (also `:1.0`, `:1`, `:latest`) | Raspberry Pi robot drivers: motors, lidar, camera, IMU | linux/amd64, linux/arm64 |
+
+Compose uses `latest` by default. To pin a release instead:
+
+```bash
+DELIVERYBOT_VERSION=1.0.0 ./docker-sim --gui
+DELIVERYBOT_VERSION=1.0.0 ./docker-real --gui
+DELIVERYBOT_VERSION=1.0.0 ./docker-real --pi
+# GPU Compose override: DELIVERYBOT_GPU_TAG=1.0.0-gpu
+```
+
+To publish a new release, bump `VERSION` to a higher semantic version
+(for example `1.0.1`) and push to `main`. The publish workflow reads
+`VERSION`, refuses a lower version or reusing an already-published version
+for different content, smoke-tests every image, then pushes the new version
+tags and moves `1.0`, `1`, `latest` (and `gpu`) to them.
+
+**Success checklist**
+
+- [ ] `./install.sh` finished and printed what to run next
+- [ ] Dashboard opens at `http://localhost:8502`
+- [ ] Phone bridge answers at `ws://<your-machine-ip>:9090`
+- [ ] Simulation: Gazebo Fortress and RViz windows open (`./sim` or `./docker-sim --gui`)
+- [ ] Real robot: RViz shows the robot and the HTI map (`./real` or `./docker-real --gui`)
 
 ---
 
 ## Table of Contents
 
-- [Install — step by step](#install--step-by-step)
+- [Start in one command](#start-in-one-command)
 - [Overview](#overview)
 - [SolidWorks CAD Files](#solidworks-cad-files)
 - [Key Features](#key-features)
