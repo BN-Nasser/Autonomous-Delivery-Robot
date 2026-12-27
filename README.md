@@ -295,7 +295,7 @@ The project is divided into three main layers:
 
 ## AI Chatbot Assistant (Rafiq)
 
-The robot features a sophisticated **AI-powered conversational assistant** named **Rafiq (رفيق)** that provides natural language interaction in both **Arabic and English**. This is not a simple scripted chatbot—it's a fully integrated AI system with voice capabilities and real-world robot control.
+The robot features a sophisticated **AI-powered conversational assistant** named **Rafiq** that provides natural language interaction in both **Arabic and English**. This is not a simple scripted chatbot—it's a fully integrated AI system with voice capabilities and real-world robot control.
 
 ### Core AI Components
 
@@ -315,7 +315,7 @@ The robot features a sophisticated **AI-powered conversational assistant** named
 
 ### Key Capabilities
 
-*   **<img src="docs/assets/icons/globe.svg" alt="globe icon" width="18" height="18" valign="middle" /> Bilingual Support**: Responds in Arabic with English translation (format: `عربي ||| English`).
+*   **<img src="docs/assets/icons/globe.svg" alt="globe icon" width="18" height="18" valign="middle" /> Bilingual Support**: Responds in Arabic with English translation (format: `Arabic ||| English`).
 *   **<img src="docs/assets/icons/map-pin.svg" alt="map pin icon" width="18" height="18" valign="middle" /> Navigation Commands**: Understands "Go to Kitchen" → `[COMMAND: Kitchen]` → Robot moves.
 *   **<img src="docs/assets/icons/gamepad.svg" alt="gamepad icon" width="18" height="18" valign="middle" /> Motion Control**: Commands like "Move forward" → `[ACTION: FORWARD]` with LIDAR safety checks.
 *   **<img src="docs/assets/icons/chart-bar.svg" alt="bar chart icon" width="18" height="18" valign="middle" /> Analytics Queries**: "How many deliveries today?" → Reads CSV logs and provides statistics.
