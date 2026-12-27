@@ -8,7 +8,7 @@
   <img src="docs/badges/ai-yolov8.svg" alt="AI YOLOv8" />
   <img src="docs/badges/python-310.svg" alt="Python 3.10" />
   <img src="docs/badges/license-mit.svg" alt="License MIT" />
-  <a href="https://bn-counter.vercel.app/api/go?to=robot-cad">
+  <a href="https://bn-space.vercel.app/api/go?to=robot-cad">
     <img src="docs/badges/solidworks-cad.svg" alt="SolidWorks CAD Files" />
   </a>
 </div>
@@ -223,7 +223,7 @@ Watch the full project demo on [LinkedIn](https://lnkd.in/p/ejVc_kCz).
 ## SolidWorks CAD Files
 
 <div align="center">
-  <a href="https://bn-counter.vercel.app/api/go?to=robot-cad">
+  <a href="https://bn-space.vercel.app/api/go?to=robot-cad">
     <img src="docs/badges/solidworks-cad-drive.svg" alt="SolidWorks CAD Files - Google Drive" />
   </a>
   <br />
@@ -236,7 +236,7 @@ The full **SolidWorks version of the robot** - the mechanical design previewed i
 *   **Design reference**: study the physical structure that the ROS 2 software stack and the `andino_description` model were built around.
 *   **Build your own**: adapt the models for 3D printing, laser cutting, or machining a replica of the robot.
 
-**[Open the SolidWorks CAD files on Google Drive](https://bn-counter.vercel.app/api/go?to=robot-cad)**
+**[Open the SolidWorks CAD files on Google Drive](https://bn-space.vercel.app/api/go?to=robot-cad)**
 
 ---
 
@@ -936,4 +936,4 @@ This project is released under the [MIT License](LICENSE).
   <sub>Created for HTI Mechatronics Graduation Project</sub>
 </div>
 
-<img src="https://bn-counter.vercel.app/api/hit?site=robot-releases&pixel=1" width="1" height="1" alt="">
+<img src="https://bn-space.vercel.app/api/hit?site=robot-releases&pixel=1" width="1" height="1" alt="">
