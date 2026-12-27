@@ -1,15 +1,15 @@
 # Autonomous Delivery Robot System
 
 <div align="center">
-  <img src="https://img.shields.io/badge/ROS2-Humble-22314E?style=for-the-badge&logo=ros&logoColor=white" />
-  <img src="https://img.shields.io/badge/Gazebo-Fortress_(Ignition_6)-FF6F00?style=for-the-badge&logo=gazebo&logoColor=white" />
-  <img src="https://img.shields.io/badge/RViz2-22314E?style=for-the-badge&logo=ros&logoColor=white" />
-  <img src="https://img.shields.io/badge/Android-Native-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
-  <img src="https://img.shields.io/badge/AI-YOLOv8-00FFFF?style=for-the-badge&logo=yolo&logoColor=black" />
-  <img src="https://img.shields.io/badge/Python-3.10-3776AB?style=for-the-badge&logo=python&logoColor=white" />
-  <img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" />
+  <img src="docs/badges/ros2-humble.svg" alt="ROS 2 Humble" />
+  <img src="docs/badges/gazebo-fortress.svg" alt="Gazebo Fortress" />
+  <img src="docs/badges/rviz2.svg" alt="RViz2" />
+  <img src="docs/badges/android-native.svg" alt="Android Native" />
+  <img src="docs/badges/ai-yolov8.svg" alt="AI YOLOv8" />
+  <img src="docs/badges/python-310.svg" alt="Python 3.10" />
+  <img src="docs/badges/license-mit.svg" alt="License MIT" />
   <a href="https://drive.google.com/drive/folders/1C4TrJgiFnbu7Z-GOPsxLilURMZpIFJ6u?usp=sharing">
-    <img src="https://img.shields.io/badge/SolidWorks-CAD_Files-DA291C?style=for-the-badge&logo=dassaultsystemes&logoColor=white" alt="SolidWorks CAD Files" />
+    <img src="docs/badges/solidworks-cad.svg" alt="SolidWorks CAD Files" />
   </a>
 </div>
 
@@ -28,7 +28,7 @@
 ## Start in one command
 
 <div align="center">
-  <a href="https://hub.docker.com/r/bnnasser/delivery-bot"><img src="https://img.shields.io/badge/Docker_Hub-bnnasser%2Fdelivery--bot-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Hub" /></a>
+  <a href="https://hub.docker.com/r/bnnasser/delivery-bot"><img src="docs/badges/docker-hub.svg" alt="Docker Hub" /></a>
   <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/install-check.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/install-check.yml/badge.svg" alt="Install checks" /></a>
   <a href="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml"><img src="https://github.com/BN-Nasser/Autonomous-Delivery-Robot/actions/workflows/docker-publish.yml/badge.svg" alt="Docker images" /></a>
 </div>
@@ -224,7 +224,7 @@ Watch the full project demo on [LinkedIn](https://lnkd.in/p/ejVc_kCz).
 
 <div align="center">
   <a href="https://drive.google.com/drive/folders/1C4TrJgiFnbu7Z-GOPsxLilURMZpIFJ6u?usp=sharing">
-    <img src="https://img.shields.io/badge/SolidWorks-CAD_Files_(Google_Drive)-DA291C?style=for-the-badge&logo=dassaultsystemes&logoColor=white" alt="SolidWorks CAD Files - Google Drive" />
+    <img src="docs/badges/solidworks-cad-drive.svg" alt="SolidWorks CAD Files - Google Drive" />
   </a>
   <br />
   <sub>The complete mechanical design of the robot in native SolidWorks format. No sign-in needed: anyone with the link can view and download it.</sub>
@@ -844,7 +844,7 @@ We are constantly working to enhance the capabilities of the Autonomous Delivery
     <td width="70%"><b>Mohammed Nasser Abdelhady</b></td>
     <td width="30%" align="center">
       <a href="https://www.linkedin.com/in/mohamed-nasser-7857702b2/">
-        <img src="https://img.shields.io/badge/LinkedIn-Profile-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white"/>
+        <img src="docs/badges/linkedin-profile.svg"/>
       </a>
     </td>
   </tr>
@@ -853,7 +853,7 @@ We are constantly working to enhance the capabilities of the Autonomous Delivery
     <td><b>Abdulrahman Muhammad Muhammad</b></td>
     <td align="center">
       <a href="https://www.linkedin.com/in/abdalrahmanabouelnaga">
-        <img src="https://img.shields.io/badge/LinkedIn-Profile-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white"/>
+        <img src="docs/badges/linkedin-profile.svg"/>
       </a>
     </td>
   </tr>
@@ -862,7 +862,7 @@ We are constantly working to enhance the capabilities of the Autonomous Delivery
     <td><b>Jack Isaac Boshra</b></td>
     <td align="center">
       <a href="https://www.linkedin.com/in/jackoviic">
-        <img src="https://img.shields.io/badge/LinkedIn-Profile-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white"/>
+        <img src="docs/badges/linkedin-profile.svg"/>
       </a>
     </td>
   </tr>
@@ -871,7 +871,7 @@ We are constantly working to enhance the capabilities of the Autonomous Delivery
     <td><b>Reem Sayed Saad</b></td>
     <td align="center">
       <a href="https://www.linkedin.com/in/reem-sayed-07402b264">
-        <img src="https://img.shields.io/badge/LinkedIn-Profile-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white"/>
+        <img src="docs/badges/linkedin-profile.svg"/>
       </a>
     </td>
   </tr>
@@ -887,7 +887,7 @@ We are constantly working to enhance the capabilities of the Autonomous Delivery
     <td><b>Kareem Ahmed Taha</b></td>
     <td align="center">
       <a href="https://www.linkedin.com/in/karim-ahmed-657307263">
-        <img src="https://img.shields.io/badge/LinkedIn-Profile-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white"/>
+        <img src="docs/badges/linkedin-profile.svg"/>
       </a>
     </td>
   </tr>
@@ -896,7 +896,7 @@ We are constantly working to enhance the capabilities of the Autonomous Delivery
     <td><b>Seif Ayman Hassan</b></td>
     <td align="center">
       <a href="https://www.linkedin.com/in/seif-ayman-a98028384">
-        <img src="https://img.shields.io/badge/LinkedIn-Profile-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white"/>
+        <img src="docs/badges/linkedin-profile.svg"/>
       </a>
     </td>
   </tr>
@@ -905,7 +905,7 @@ We are constantly working to enhance the capabilities of the Autonomous Delivery
     <td><b>Eslam Tohamy Shaaban</b></td>
     <td align="center">
       <a href="https://www.linkedin.com/in/eslam-tohamy">
-        <img src="https://img.shields.io/badge/LinkedIn-Profile-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white"/>
+        <img src="docs/badges/linkedin-profile.svg"/>
       </a>
     </td>
   </tr>
