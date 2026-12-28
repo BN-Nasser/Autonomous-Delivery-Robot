@@ -540,7 +540,14 @@ ROSDEP_HASH="$(find src -name package.xml -print0 | sort -z | xargs -0 sha256sum
 if stamp_ok rosdep "$ROSDEP_HASH"; then
   ok "already satisfied for the current packages"
 else
-  rosdep update
+  # rosdistro occasionally returns HTTP 503 (Backend.max_conn reached);
+  # retry a few times instead of failing the whole install on a blip.
+  for attempt in 1 2 3 4 5; do
+    if rosdep update; then break; fi
+    if [ "$attempt" -eq 5 ]; then echo "rosdep update failed after 5 attempts" >&2; exit 1; fi
+    echo "rosdep update failed (attempt $attempt/5), retrying in 20s..."
+    sleep 20
+  done
   # -r: keep going past keys that only exist for optional/vendored packages
   rosdep install --from-paths src --ignore-src -r -y
   stamp_set rosdep "$ROSDEP_HASH"
